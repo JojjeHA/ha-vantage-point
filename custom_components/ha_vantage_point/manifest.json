@@ -1,7 +1,12 @@
 {
   "domain": "ha_vantage_point",
   "name": "HA Vantage Point",
-  "codeowners": ["@JojjeHA"],
+  "categories": [
+    "computers_network.monitoring"
+  ],
+  "codeowners": [
+    "@JojjeHA"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/JojjeHA/ha-vantage-point",
   "integration_type": "service",
