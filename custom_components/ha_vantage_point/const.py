@@ -21,3 +21,10 @@ INTEL_SENSORS = (
     "intelligence_requests_today",
     "intelligence_cached_profiles",
 )
+
+ALERT_SENSORS = (
+    "alerts_risk_level",
+    "alerts_reason_count",
+    "alerts_attempts_24h",
+    "alerts_status",
+)

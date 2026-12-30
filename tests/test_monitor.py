@@ -426,3 +426,231 @@ def test_intel_cycle_cap(tmp_path):
     worker.stop()
     asyncio.run(worker.async_run())
     assert len(calls) == intel.MAX_PER_CYCLE
+
+
+def _alerts():
+    return import_module("vantage_test.security_alerts")
+
+
+def _alert_settings(**kwargs):
+    return _alerts().AlertSettings.from_options(kwargs)
+
+
+def _auth_rows(ips, now, prefix="record"):
+    return [
+        dict(security.parse(auth(ip)), id=f"{prefix}-{i}", ts=now - i)
+        for i, ip in enumerate(ips)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("ips", "expected"),
+    [
+        ([], "normal"),
+        (["8.8.8.8"], "low"),
+        (["8.8.8.8"] * 4, "low"),
+        (["8.8.8.8"] * 5, "medium"),
+        (["8.8.8.8"] * 30, "high"),
+        ([f"8.8.4.{i}" for i in range(1, 11)], "high"),
+        ([f"8.8.4.{i}" for i in range(1, 11)] * 3, "critical"),
+        ([f"10.0.0.{i}" for i in range(1, 11)], "low"),
+    ],
+)
+def test_alert_risk_levels(tmp_path, ips, expected):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ips, now)
+    result = db.alert_evaluate(_alert_settings(), False, now)
+    assert result["assessment"]["severity"] == expected
+    assert result["status"] == "disabled"
+    assert result["alert"] is None
+    assert result["attempts_24h"] == 0
+
+
+def test_alert_trusted_sources_and_reputation(tmp_path):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.8.8"] * 5 + ["10.0.0.1"] * 10, now)
+    settings = _alert_settings(alerts_trusted_sources="10.0.0.0/24")
+    db.intel_save("8.8.8.8", now, {"abuse_confidence_score": 90})
+    report = db.alert_evaluate(settings, False, now)["assessment"]
+    assert report["severity"] == "high"
+    assert report["counts"]["ignored_events_15m"] == 10
+    assert report["counts"]["repeated_reputation_sources"] == 1
+    assert "8.8.8.8" not in repr(report)
+    db.intel_save("8.8.8.8", now - 86401, {"abuse_confidence_score": 100})
+    assert db.alert_evaluate(settings, False, now)["assessment"]["severity"] == "medium"
+    trusted = _alert_settings(alerts_trusted_sources="10.0.0.0/24, ::ffff:8.8.8.8")
+    assessment = db.alert_evaluate(trusted, False, now)["assessment"]
+    assert assessment["severity"] == "normal"
+    assert assessment["counts"]["ignored_events_15m"] == 15
+    assert db.report(7, 50, now=now)["totals"]["events"] == 15
+    assert (
+        db.alert_evaluate(settings, False, now + 901)["assessment"]["severity"]
+        == "normal"
+    )
+
+
+def test_alert_probe_ban_and_thresholds(tmp_path):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.8.8"], now)
+    event = security.parse(
+        "Login attempt or request with invalid authentication from client "
+        "(8.8.8.8). Requested URL: '/.env?SECRET'. (curl/1)"
+    )
+    db.write([dict(event, id="probe", ts=now)], now)
+    assessment = db.alert_evaluate(_alert_settings(), False, now)["assessment"]
+    assert assessment["severity"] == "medium"
+    assert "SECRET" not in repr(assessment)
+    assert assessment["counts"]["probes_15m"] == 1
+    event = security.parse("Banned IP 8.8.8.8 for too many login attempts")
+    db.write([dict(event, id="ban", ts=now)], now)
+    assessment = db.alert_evaluate(_alert_settings(), False, now)["assessment"]
+    assert assessment["severity"] == "high"
+    assert assessment["counts"]["bans_15m"] == 1
+    settings = _alert_settings(alerts_repeat_threshold=2, alerts_burst_threshold=2)
+    assert (
+        db.alert_evaluate(settings, False, now)["assessment"]["counts"][
+            "repeated_sources_10m"
+        ]
+        == 1
+    )
+
+
+@pytest.mark.parametrize(
+    "value", ["not-an-ip", "0.0.0.0/0", "::/0", "192.168.1.1/24", "10.0.0.1/33"]
+)
+def test_alert_rejects_bad_exceptions(value):
+    with pytest.raises(ValueError):
+        _alerts().trusted_networks(value)
+    assert not _alert_settings(alerts_trusted_sources=value).trusted
+
+
+def test_alert_quiet_window():
+    from datetime import time
+
+    settings = _alert_settings()
+    assert settings.is_quiet(time(23))
+    assert settings.is_quiet(time(7, 29))
+    assert not settings.is_quiet(time(7, 30))
+    assert not settings.is_quiet(time(12))
+    assert _alerts().within_quiet_hours("10:00:00", "12:00:00", time(11))
+    assert not _alerts().within_quiet_hours("10:00:00", "10:00:00", time(10))
+
+
+def test_alert_grouping_and_persistent_cooldown(tmp_path):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.8.8"] * 5, now)
+    settings = _alert_settings(alerts_enabled=True)
+    first = db.alert_evaluate(settings, False, now)
+    assert first["alert"]["severity"] == "medium"
+    assert first["status"] == "dispatching"
+    db.alert_finish(first["alert"]["id"], "dispatched", {"event": True})
+    # Reopen the DB as on a restart; the reservation prevents duplicate delivery.
+    history = import_module("vantage_test.security_history")
+    db = history.SecurityHistory(tmp_path / "events.db")
+    assert db.alert_evaluate(settings, False, now + 60)["status"] == "cooldown"
+    db.write(_auth_rows(["8.8.8.8"] * 30, now + 70, "burst"), now + 70)
+    second = db.alert_evaluate(settings, False, now + 70)
+    assert second["alert"]["severity"] == "high"
+    assert second["alert"]["incident_id"] == first["alert"]["incident_id"]
+    assert db.alert_evaluate(settings, False, now + 80)["status"] == "cooldown"
+    report = db.report(7, 50, now=now + 80)
+    assert len(report["alert_history"]) == 2
+    assert report["alert_history"][-1]["outcome"] == "dispatched"
+    assert "8.8.8.8" not in repr(report["alert_history"])
+    assert (
+        db.alert_evaluate(settings, False, now + 1800)["assessment"]["severity"]
+        == "normal"
+    )
+
+
+def test_alert_quiet_deferred_summary(tmp_path):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.8.8"] * 5, now)
+    settings = _alert_settings(alerts_enabled=True)
+    quiet = db.alert_evaluate(settings, True, now)
+    assert quiet["status"] == "quiet_hours"
+    assert quiet["alert"] is None
+    # By morning the original risk has resolved, but its peak summary is retained.
+    later = now + 8 * 3600
+    report = db.alert_evaluate(settings, False, later)
+    assert report["assessment"]["severity"] == "normal"
+    assert report["alert"]["severity"] == "medium"
+    assert report["alert"]["current_severity"] == "normal"
+    assert report["alert"]["deferred"]
+    assert db.alert_evaluate(settings, False, later + 60)["alert"] is None
+
+
+def test_alert_critical_bypass_explicit_and_options_reset(tmp_path):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, [f"8.8.4.{i}" for i in range(1, 11)] * 3, now)
+    settings = _alert_settings(alerts_enabled=True)
+    assert db.alert_evaluate(settings, True, now)["alert"] is None
+    # A policy change clears previous deferred summaries; current risk is reassessed.
+    bypass = _alert_settings(alerts_enabled=True, alerts_critical_bypass=True)
+    result = db.alert_evaluate(bypass, True, now + 1)
+    assert result["alert"]["severity"] == "critical"
+    assert not result["alert"]["deferred"]
+    assert db.alert_evaluate(bypass, True, now + 2)["alert"] is None
+    db.alert_evaluate(_alert_settings(), True, now + 3)
+    assert db.alert_evaluate(settings, False, now + 3600)["alert"] is None
+
+
+def test_alert_pending_expiry_and_policy_reset(tmp_path):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.8.8"] * 5, now)
+    settings = _alert_settings(alerts_enabled=True)
+    db.alert_evaluate(settings, True, now)
+    assert db.alert_evaluate(settings, False, now + 86401)["alert"] is None
+    db.write(_auth_rows(["8.8.8.8"] * 5, now + 86402, "again"), now + 86402)
+    db.alert_evaluate(settings, True, now + 86402)
+    changed = _alert_settings(alerts_enabled=True, alerts_trusted_sources="8.8.8.8")
+    assert db.alert_evaluate(changed, False, now + 86403)["alert"] is None
+
+
+def test_alert_delivery_outcome(tmp_path):
+    import asyncio
+    from datetime import time
+
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.8.8"] * 5, now)
+
+    async def executor(func, *args):
+        return func(*args)
+
+    async def deliver(alert):
+        assert alert["severity"] == "medium"
+        return {"event": True, "notify": False}
+
+    worker = _alerts().AlertWorker(
+        db,
+        executor,
+        _alert_settings(alerts_enabled=True),
+        deliver,
+        lambda: time(12),
+        clock=lambda: now,
+    )
+    asyncio.run(worker.async_run())
+    assert worker.status == "delivery_error"
+    assert worker.last_outcome == "partial"
+    assert db.report(7, 50, now=now)["alert_history"][0]["channels"]["notify"] is False
+
+
+def test_alert_schema_upgrade_preserves_existing_history(tmp_path):
+    import sqlite3
+
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.8.8"], now)
+    db.intel_save("8.8.8.8", now, {"abuse_confidence_score": 90})
+    with sqlite3.connect(db.path) as connection:
+        connection.execute("DROP TABLE alert_log")
+        connection.execute("DROP TABLE alert_state")
+    # Mimic opening a database from the previous IP Intelligence build.
+    db.write([], now)
+    result = db.alert_evaluate(_alert_settings(), False, now)
+    assert result["assessment"]["severity"] == "medium"
+    report = db.report(7, 50, now=now)
+    assert report["totals"]["events"] == 1
+    assert (
+        report["sources"][0]["intelligence"]["profile"]["abuse_confidence_score"] == 90
+    )
+    assert report["alert_history"] == []

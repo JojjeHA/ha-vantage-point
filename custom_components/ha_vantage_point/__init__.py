@@ -83,6 +83,7 @@ async def async_setup_entry(hass, entry):
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, runtime.async_stop)
     )
     runtime._schedule_intelligence()
+    runtime._schedule_alerts()
     return True
 
 

@@ -48,6 +48,18 @@
       },
       "intelligence_cached_profiles": {
         "default": "mdi:database-search"
+      },
+      "alerts_risk_level": {
+        "default": "mdi:shield-alert"
+      },
+      "alerts_reason_count": {
+        "default": "mdi:shield-search"
+      },
+      "alerts_attempts_24h": {
+        "default": "mdi:bell-alert"
+      },
+      "alerts_status": {
+        "default": "mdi:bell-check"
       }
     }
   }

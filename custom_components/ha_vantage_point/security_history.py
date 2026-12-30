@@ -15,6 +15,7 @@ from .ip_intelligence import (
     profile_view,
     utc_day,
 )
+from .security_alerts import MAX_ALERTS, assess, decide
 
 RETENTION_DAYS = 90
 MAX_EVENTS = 50_000
@@ -79,6 +80,31 @@ class SecurityHistory:
             )
         """)
         db.execute("INSERT OR IGNORE INTO intel_budget VALUES (1, 0, 0, 0)")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS alert_state (
+                id INTEGER PRIMARY KEY CHECK(id=1),
+                policy TEXT NOT NULL,
+                active_id TEXT,
+                last_attempt REAL,
+                last_rank INTEGER NOT NULL,
+                pending TEXT,
+                pending_at REAL NOT NULL,
+                pending_id TEXT
+            )
+        """)
+        db.execute(
+            "INSERT OR IGNORE INTO alert_state VALUES (1, '', NULL, NULL, 0, NULL, 0, NULL)"
+        )
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS alert_log (
+                id TEXT PRIMARY KEY,
+                ts REAL NOT NULL,
+                payload TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                channels TEXT
+            )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS alert_log_ts ON alert_log(ts)")
 
     def write(self, records, now=None):
         """Atomically append, expire and cap records; return fresh statistics."""
@@ -103,6 +129,7 @@ class SecurityHistory:
                 (self.max_events,),
             )
             self._prune_profiles(db, now)
+            self._prune_alerts(db, now)
             return self._stats(db, now)
 
     def _prune_profiles(self, db, now):
@@ -188,6 +215,97 @@ class SecurityHistory:
                     (pause_until,),
                 )
             self._prune_profiles(db, now)
+
+    def _prune_alerts(self, db, now):
+        db.execute(
+            "DELETE FROM alert_log WHERE ts < ?", (now - self.retention_days * 86400,)
+        )
+        db.execute(
+            """DELETE FROM alert_log WHERE id IN (
+                SELECT id FROM alert_log ORDER BY ts DESC, id DESC LIMIT -1 OFFSET ?
+            )""",
+            (MAX_ALERTS,),
+        )
+
+    def alert_evaluate(self, settings, quiet, now):
+        """Read recent evidence and atomically reserve a grouped alert if due."""
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute(
+                """SELECT e.ip, e.scope,
+                   COUNT(CASE WHEN e.kind='auth_failure' THEN 1 END) AS failures_15m,
+                   COUNT(CASE WHEN e.kind='auth_failure' AND e.ts>=? THEN 1 END) AS failures_10m,
+                   COUNT(CASE WHEN e.kind='auth_failure' AND e.ts>=? THEN 1 END) AS failures_5m,
+                   COUNT(CASE WHEN e.kind='auth_failure' AND e.suspected_probe=1 THEN 1 END) AS probes_15m,
+                   COUNT(CASE WHEN e.kind='ban' THEN 1 END) AS bans_15m,
+                   p.checked_at, p.profile
+                   FROM events AS e LEFT JOIN ip_profiles AS p ON e.ip=p.ip
+                   WHERE e.ts BETWEEN ? AND ? GROUP BY e.ip, e.scope""",
+                (now - 600, now - 300, now - 900, now),
+            )
+            assessment = assess(rows, settings, now)
+            state = dict(db.execute("SELECT * FROM alert_state WHERE id=1").fetchone())
+            if state["pending"] is not None:
+                try:
+                    state["pending"] = json.loads(state["pending"])
+                except (ValueError, TypeError):
+                    state.update(pending=None, pending_at=0, pending_id=None)
+            state, status, alert = decide(state, assessment, settings, quiet, now)
+            state["pending"] = (
+                json.dumps(state["pending"]) if state["pending"] is not None else None
+            )
+            db.execute(
+                """UPDATE alert_state SET policy=:policy, active_id=:active_id,
+                    last_attempt=:last_attempt, last_rank=:last_rank, pending=:pending,
+                    pending_at=:pending_at, pending_id=:pending_id WHERE id=1""",
+                state,
+            )
+            if alert:
+                db.execute(
+                    "INSERT INTO alert_log (id, ts, payload, outcome) VALUES (?, ?, ?, 'reserved')",
+                    (alert["id"], now, json.dumps(alert)),
+                )
+            self._prune_alerts(db, now)
+            count = db.execute(
+                "SELECT COUNT(*) FROM alert_log WHERE ts BETWEEN ? AND ?",
+                (now - 86400, now),
+            ).fetchone()[0]
+            last = db.execute(
+                "SELECT outcome FROM alert_log ORDER BY ts DESC, id DESC LIMIT 1"
+            ).fetchone()
+            return {
+                "assessment": assessment,
+                "status": status,
+                "alert": alert,
+                "attempts_24h": count,
+                "last_outcome": last[0] if last else None,
+            }
+
+    def alert_finish(self, alert_id, outcome, channels):
+        with closing(self._connect()) as db, db:
+            db.execute(
+                "UPDATE alert_log SET outcome=?, channels=? WHERE id=?",
+                (outcome, json.dumps(channels), alert_id),
+            )
+
+    @staticmethod
+    def _alert_report(db, days, limit, now):
+        result = []
+        for row in db.execute(
+            """SELECT payload, outcome, channels FROM alert_log WHERE ts BETWEEN ? AND ?
+               ORDER BY ts DESC, id DESC LIMIT ?""",
+            (now - days * 86400, now, limit),
+        ):
+            try:
+                entry = json.loads(row["payload"])
+                entry["outcome"] = row["outcome"]
+                entry["channels"] = (
+                    json.loads(row["channels"]) if row["channels"] else None
+                )
+                result.append(entry)
+            except (ValueError, TypeError):
+                continue
+        return result
 
     @staticmethod
     def _stats(db, now):
@@ -276,7 +394,9 @@ class SecurityHistory:
                     params,
                 )
             ]
+            alerts = self._alert_report(db, days, limit, now)
         return {
+            "alert_history": alerts,
             "days": days,
             "limit": limit,
             "filter_ip": ip,

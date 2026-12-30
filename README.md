@@ -4,11 +4,11 @@
 
 [![Validate](https://github.com/JojjeHA/ha-vantage-point/actions/workflows/validate.yml/badge.svg)](https://github.com/JojjeHA/ha-vantage-point/actions/workflows/validate.yml)
 
-A local monitoring integration for Home Assistant. The current development build exposes sixteen sensors on one device. Use the counts to see whether rejected requests, automation starts or logged errors are increasing.
+A local monitoring integration for Home Assistant. The current development build exposes twenty sensors on one device. Use the counts to see whether rejected requests, automation starts or logged errors are increasing.
 
 | Module | What the first beta measures |
 | --- | --- |
-| Checkpoint Charlie | Local, external and unclassified authentication failures, observed IP bans, local event history, source grouping, rolling security statistics, optional IP reputation and storage diagnostics |
+| Checkpoint Charlie | Local, external and unclassified authentication failures, observed IP bans, local event history, source grouping, rolling security statistics, optional IP reputation, graded risk, grouped alerts and storage diagnostics |
 | Automation Monitor | Observed automation starts, including manual runs |
 | System Monitor | Error and critical records from Home Assistant and custom components |
 | Watchdog | Whether the log handler is attached and the HTTP warning path appears enabled (1 = active, 0 = check configuration) |
@@ -60,7 +60,7 @@ The response contains total events/failures/bans, recent sanitized events, group
 Checkpoint Charlie can enrich recently observed external IP addresses using the read-only [AbuseIPDB Check API](https://docs.abuseipdb.com/api/v2). The feature is **off by default**. Local history and all existing counters keep working without an API account.
 
 1. Create your own account at [AbuseIPDB](https://www.abuseipdb.com/) and generate a personal API key.
-2. In Home Assistant, open **Settings → Devices & services → HA Vantage Point → Configure**.
+2. In Home Assistant, open **Settings → Devices & services → HA Vantage Point → Configure → IP Intelligence**.
 3. Enable **Enable AbuseIPDB checks**, enter the API key, set the daily limit and submit. The integration reloads automatically. Leave the key field blank to retain an existing key while enabled. Disabling erases the stored key but retains cached profiles.
 
 The API key is stored in Home Assistant's config entry storage just like other integration credentials. Protect your configuration and backups, and never commit the key to source control or include it in diagnostics. The key is sent only in the HTTPS authentication header; redirects are disabled. The API request includes only the observed public IP and a 90-day reputation report window, not your local events, URLs, usernames or client details. No abuse reports are submitted.
@@ -73,11 +73,50 @@ The existing administrator-only `ha_vantage_point.security_history` action now i
 
 Three additional diagnostic sensors show lookup status, requests used today (UTC) and the number of cached profiles. If there are no eligible sources, no requests are needed. "Ready" is not a successful authentication test until a lookup takes place. Provider errors never initiate blocking.
 
+## Security Alerts
+
+Risk assessment is independent of AbuseIPDB and runs approximately once per minute after the history write. It describes **observed** activity, not whether a system is compromised. New signals can arrive after an assessment; do not treat normal/low risk as proof the installation is safe. If the storage is unavailable, risk sensors are unknown. Dropped records and monitoring gaps can reduce the accuracy of assessment.
+
+| Risk | Default criteria |
+| --- | --- |
+| Normal | No untrusted rejected authentication or ban observed in the last 15 minutes. |
+| Low | One or more authentication failures in 15 minutes without other indicators. |
+| Medium | At least 5 failures from one IP in 10 minutes, a suspected probe path, or a fresh elevated AbuseIPDB score (75 or higher) associated with a local observation in 15 minutes. |
+| High | An observed ban in 15 minutes, at least 10 distinct external IPs with failures in 15 minutes, at least 30 failures in 5 minutes, or repeated failures from an IP with elevated fresh reputation. |
+| Critical | Both the distributed-source and burst thresholds are reached together. This does not establish a successful intrusion. |
+
+Reputation is supplemental and only contributes with recent local observations. Cached reputation older than 24 hours is excluded from risk. Trusted exact IP addresses and CIDR ranges are excluded **only** from risk and notifications. They remain in original history, counters and optional IP lookups; this is not an HA firewall or authentication allowlist. Avoid broad trusted ranges. Up to 100 individual IPs or strict CIDR networks are accepted, except all-address networks (0/0). Thresholds and trusted sources can be edited in **Configure → Risk thresholds and trusted sources**.
+
+Alert delivery is disabled by default, while the risk level remains available. In **Configure → Security alerts** you can enable delivery, choose a minimum level (medium, high or critical), set the cooldown (30 minutes by default), set local quiet hours (22:00–07:30 by default), and select persistent Home Assistant notifications, an optional legacy notify action (for example `notify.mobile_app_phone` or an existing notify group), or an optional notify entity. Choose only one external notifier. Persistent notification uses a fixed ID so that new alerts replace the previous message. The notifier language can be auto (system language), English or Swedish.
+
+Alerts are grouped across all monitored sources. The same or lower severity is normally sent at most once per cooldown period; a higher severity can escalate immediately. Sustained qualifying risk can produce a reminder after the cooldown. During quiet hours a single peak summary is retained for up to 24 hours, then delivered when permitted even if the risk has resolved. It reports the current level separately. Critical risk bypasses quiet hours only when the explicit option is enabled. No OS-specific critical sound or device DND override is requested by this integration.
+
+A SQLite reservation and cooldown are stored before dispatch to prevent duplicate alerts across reloads. If HA crashes during delivery, the outcome can remain reserved/unknown; the integration avoids an immediate duplicate attempt. "Dispatched" means the HA actions returned without an error, not that a phone received or displayed the message. Delivery errors are recorded and local monitoring continues. The bounded alert attempt history is kept up to 90 days or 5,000 records, whichever comes first.
+
+Every dispatched alert emits a sanitized `ha_vantage_point_security_alert` event (even for event-only configuration). The event contains severity, incident ID, reason codes, threshold values, counts, deferred/current risk, and translated title and message. It does not contain IP addresses, paths, API keys or raw logs. Use the event for your own automation if desired, rather than configuring two notification paths for the same recipient.
+
+Example automation using a legacy notify action (replace the notifier with your own):
+
+```yaml
+alias: Checkpoint Charlie alerts
+triggers:
+  - trigger: event
+    event_type: ha_vantage_point_security_alert
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      title: "{{ trigger.event.data.title }}"
+      message: "{{ trigger.event.data.message }}"
+mode: queued
+```
+
+Four new sensors expose current risk, active risk indicator count, alert attempts in the last 24 hours and alert delivery status. The administrator-only `security_history` action also returns the latest global risk assessment, delivery status and bounded recent alert history. These global fields are not filtered by the optional IP filter. Viewing a report does not send an alert.
+
 ## Privacy
 
 The event history stores IP addresses, UTC timestamps, event type, address scope, fixed route labels and coarse, unverified user-agent families. It does not retain original messages, DNS hostnames, raw URLs, query strings, credentials, full user-agent strings or arbitrary path segments. Examples of known Home Assistant paths are preserved, while dynamic and unknown paths are redacted. IP addresses are never placed in sensor states or attributes. The database is local, is included in backups if the configuration storage is backed up, and is deleted when this integration is removed (backups are not affected).
 
-External IP enrichment is optional and disabled by default; see the data-sharing and caching details above. No automatic notifications, abuse reporting or access-control changes are included yet. A proxy may hide the true originating address, and browser/client hints may be spoofed. Home Assistant's own logs may still contain sensitive details; redact them before opening issues.
+External IP enrichment is optional and disabled by default; see the data-sharing and caching details above. Security notifications are optional and disabled by default; their content is aggregate-only. No automatic abuse reporting or access-control changes are performed. A proxy may hide the true originating address, and browser/client hints may be spoofed. Home Assistant's own logs may still contain sensitive details; redact them before opening issues.
 
 ## Development
 

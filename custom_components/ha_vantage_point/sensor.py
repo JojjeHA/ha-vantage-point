@@ -10,8 +10,16 @@ from homeassistant.components.sensor import (
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 
-from .const import COUNTERS, DOMAIN, INTEL_SENSORS, NAME, SECURITY_SENSORS
+from .const import (
+    ALERT_SENSORS,
+    COUNTERS,
+    DOMAIN,
+    INTEL_SENSORS,
+    NAME,
+    SECURITY_SENSORS,
+)
 from .ip_intelligence import INTEL_STATUS
+from .security_alerts import ALERT_STATUS, RISK_LEVELS
 from .watchdog import hooks_ready
 
 SCAN_INTERVAL = timedelta(seconds=15)
@@ -20,7 +28,13 @@ SCAN_INTERVAL = timedelta(seconds=15)
 async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities(
         VantageSensor(entry, key)
-        for key in (*COUNTERS, "watchdog", *SECURITY_SENSORS, *INTEL_SENSORS)
+        for key in (
+            *COUNTERS,
+            "watchdog",
+            *SECURITY_SENSORS,
+            *INTEL_SENSORS,
+            *ALERT_SENSORS,
+        )
     )
 
 
@@ -30,12 +44,21 @@ class VantageSensor(SensorEntity):
     def __init__(self, entry, key):
         self.monitor = entry.runtime_data.monitor
         self.intelligence = entry.runtime_data.intelligence
+        self.alerts = entry.runtime_data.alerts
         self._attr_translation_key = key
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)}, name=NAME, manufacturer="JojjeHA"
         )
-        if key in INTEL_SENSORS:
+        if key in ALERT_SENSORS:
+            if key in ("alerts_risk_level", "alerts_status"):
+                self._attr_device_class = SensorDeviceClass.ENUM
+                self._attr_options = list(
+                    RISK_LEVELS if key == "alerts_risk_level" else ALERT_STATUS
+                )
+            if key != "alerts_risk_level":
+                self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        elif key in INTEL_SENSORS:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
             if key == "intelligence_status":
                 self._attr_device_class = SensorDeviceClass.ENUM
@@ -51,6 +74,8 @@ class VantageSensor(SensorEntity):
     def native_value(self):
         if self.translation_key == "watchdog":
             return int(hooks_ready(self.monitor))
+        if self.translation_key in ALERT_SENSORS:
+            return self.alerts.snapshot()[self.translation_key.removeprefix("alerts_")]
         if self.translation_key in INTEL_SENSORS:
             return self.intelligence.snapshot()[
                 self.translation_key.removeprefix("intelligence_")
