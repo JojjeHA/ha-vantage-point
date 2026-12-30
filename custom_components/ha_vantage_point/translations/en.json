@@ -1,0 +1,37 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Start local monitoring. HA Vantage Point saves aggregate counts only. No external lookups are performed."
+      }
+    },
+    "abort": {
+      "already_configured": "HA Vantage Point is already configured."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "local_auth": {
+        "name": "Checkpoint Charlie local authentication failures"
+      },
+      "external_auth": {
+        "name": "Checkpoint Charlie external authentication failures"
+      },
+      "unknown_auth": {
+        "name": "Checkpoint Charlie unclassified authentication failures"
+      },
+      "bans": {
+        "name": "Checkpoint Charlie IP bans observed"
+      },
+      "runs": {
+        "name": "Automation starts"
+      },
+      "errors": {
+        "name": "System errors logged"
+      },
+      "watchdog": {
+        "name": "Watchdog logging hooks (1 = active)"
+      }
+    }
+  }
+}

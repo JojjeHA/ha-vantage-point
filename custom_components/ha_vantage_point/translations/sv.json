@@ -1,0 +1,37 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Starta lokal övervakning. HA Vantage Point sparar bara räknarvärden. Inga externa uppslag görs."
+      }
+    },
+    "abort": {
+      "already_configured": "HA Vantage Point är redan konfigurerad."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "local_auth": {
+        "name": "Checkpoint Charlie lokala autentiseringsfel"
+      },
+      "external_auth": {
+        "name": "Checkpoint Charlie externa autentiseringsfel"
+      },
+      "unknown_auth": {
+        "name": "Checkpoint Charlie oklassificerade autentiseringsfel"
+      },
+      "bans": {
+        "name": "Checkpoint Charlie observerade IP-blockeringar"
+      },
+      "runs": {
+        "name": "Startade automationer"
+      },
+      "errors": {
+        "name": "Loggade systemfel"
+      },
+      "watchdog": {
+        "name": "Watchdog loggövervakning (1 = aktiv)"
+      }
+    }
+  }
+}

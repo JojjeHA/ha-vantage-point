@@ -1,0 +1,58 @@
+"""Verify what will actually be distributed."""
+
+import json
+import struct
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+COMP = ROOT / "custom_components" / "ha_vantage_point"
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_metadata():
+    manifest = read(COMP / "manifest.json")
+    assert manifest["domain"] == COMP.name
+    assert manifest["name"] == read(ROOT / "hacs.json")["name"]
+    assert manifest["config_flow"] is True
+    assert manifest["version"] in (ROOT / "CHANGELOG.md").read_text()
+    assert manifest["documentation"].endswith("/JojjeHA/ha-vantage-point")
+    assert (COMP / "config_flow.py").is_file()
+
+
+def test_localizations():
+    strings = read(COMP / "strings.json")
+    assert strings == read(COMP / "translations/en.json")
+    sv = read(COMP / "translations/sv.json")
+    keys = strings["entity"]["sensor"].keys()
+    assert (
+        keys
+        == sv["entity"]["sensor"].keys()
+        == read(COMP / "icons.json")["entity"]["sensor"].keys()
+    )
+    assert len(keys) == 7
+    for data in (strings, sv):
+        assert data["config"]["step"]["user"]["description"]
+        assert data["config"]["abort"]["already_configured"]
+        assert all(data["entity"]["sensor"][k]["name"] for k in keys)
+
+
+@pytest.mark.parametrize("filename,size", [("icon.png", 256), ("icon@2x.png", 512)])
+def test_brand(filename, size):
+    data = (COMP / "brand" / filename).read_bytes()
+    assert data.startswith(b"\x89PNG\r\n\x1a\n")
+    assert struct.unpack(">II", data[16:24]) == (size, size)
+    assert data[25] == 6
+
+
+def test_workflow():
+    flow = yaml.load(
+        (ROOT / ".github/workflows/validate.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    assert {"push", "pull_request", "workflow_dispatch"} <= flow["on"].keys()
+    assert {"tests", "hassfest", "hacs"} <= flow["jobs"].keys()

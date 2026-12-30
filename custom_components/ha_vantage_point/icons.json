@@ -1,0 +1,27 @@
+{
+  "entity": {
+    "sensor": {
+      "local_auth": {
+        "default": "mdi:home-alert"
+      },
+      "external_auth": {
+        "default": "mdi:shield-alert"
+      },
+      "unknown_auth": {
+        "default": "mdi:shield-question"
+      },
+      "bans": {
+        "default": "mdi:shield-lock"
+      },
+      "runs": {
+        "default": "mdi:robot"
+      },
+      "errors": {
+        "default": "mdi:alert-circle"
+      },
+      "watchdog": {
+        "default": "mdi:heart-pulse"
+      }
+    }
+  }
+}
