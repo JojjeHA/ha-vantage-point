@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- IP Intelligence: optional read-only AbuseIPDB integration, admin-only source profiles, 24-hour cache, persistent daily quota, rate-limit backoff, private-address filtering and three diagnostic sensors.
+- Add options flow, masked key input, provider and lifecycle tests.
+
 - Checkpoint Charlie: bounded SQLite history, safe request labels, admin-only history action, source grouping, UTC daily summaries, rolling security counters and history storage diagnostics.
 - Add tests for retention, queue overflow, redaction, reload, database failure recovery and admin access.
 

@@ -5,9 +5,17 @@ import logging
 import sqlite3
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN
+from .abuseipdb import AbuseIPDB
+from .const import DOMAIN, INTEL_API_KEY, INTEL_DAILY_LIMIT, INTEL_ENABLED
+from .ip_intelligence import (
+    DEFAULT_DAILY_LIMIT,
+    MAX_DAILY_LIMIT,
+    Intelligence,
+    valid_key,
+)
 from .monitor import Monitor
 from .security_history import DB_NAME, SecurityHistory
 
@@ -15,7 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class Runtime:
-    def __init__(self, hass, store, saved):
+    def __init__(self, hass, store, saved, options):
         self.hass = hass
         self.store = store
         self.monitor = Monitor(saved)
@@ -24,11 +32,24 @@ class Runtime:
         self.lock = asyncio.Lock()
         self.active = True
         self.history_failed = False
+        key = options.get(INTEL_API_KEY)
+        enabled = options.get(INTEL_ENABLED) is True and valid_key(key)
+        limit = options.get(INTEL_DAILY_LIMIT, DEFAULT_DAILY_LIMIT)
+        if type(limit) is not int or not 1 <= limit <= MAX_DAILY_LIMIT:
+            limit = DEFAULT_DAILY_LIMIT
+        client = AbuseIPDB(async_get_clientsession(hass), key) if enabled else None
+        self.intelligence = Intelligence(
+            self.history,
+            hass.async_add_executor_job,
+            client.async_check if client else None,
+            daily_limit=limit,
+        )
+        self.intel_task = None
 
     @classmethod
-    async def async_create(cls, hass):
+    async def async_create(cls, hass, options):
         store = Store(hass, 1, DOMAIN, atomic_writes=True)
-        return cls(hass, store, await store.async_load())
+        return cls(hass, store, await store.async_load(), options)
 
     async def _flush_history(self):
         batch = self.monitor.take_pending()
@@ -52,16 +73,28 @@ class Runtime:
         return True
 
     async def _persist(self):
-        await self._flush_history()
+        history_ok = await self._flush_history()
         data = self.monitor.snapshot()
         if data != self.saved:
             await self.store.async_save(data)
             self.saved = data
+        return history_ok
 
-    async def async_persist(self, _event=None):
+    def _schedule_intelligence(self):
+        if self.intel_task is not None and not self.intel_task.done():
+            return
+        self.intel_task = self.hass.async_create_background_task(
+            self.intelligence.async_run(), "HA Vantage Point IP intelligence"
+        )
+
+    async def async_persist(self, _event=None, *, schedule_lookup=True):
         async with self.lock:
             if self.active:
-                await self._persist()
+                if await self._persist():
+                    if schedule_lookup:
+                        self._schedule_intelligence()
+                elif self.intelligence.enabled:
+                    self.intelligence.status = "storage_error"
 
     async def async_report(self, days, limit, ip):
         async with self.lock:
@@ -81,9 +114,20 @@ class Runtime:
             result["dropped_since_start"] = self.monitor.history_value(
                 "security_history_dropped"
             )
+            result["ip_intelligence"] = self.intelligence.snapshot()
             return result
 
     async def async_close(self):
         async with self.lock:
             self.active = False
+            self.intelligence.stop()
+            if self.intel_task is not None:
+                try:
+                    await asyncio.shield(self.intel_task)
+                except asyncio.CancelledError:
+                    if not self.intel_task.cancelled():
+                        raise
             await self._persist()
+
+    async def async_stop(self, _event):
+        await self.async_close()

@@ -39,6 +39,15 @@
       },
       "security_history_dropped": {
         "default": "mdi:database-alert"
+      },
+      "intelligence_status": {
+        "default": "mdi:shield-search"
+      },
+      "intelligence_requests_today": {
+        "default": "mdi:counter"
+      },
+      "intelligence_cached_profiles": {
+        "default": "mdi:database-search"
       }
     }
   }
