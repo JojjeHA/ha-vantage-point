@@ -1,11 +1,20 @@
 """Bounded local SQLite history. All methods run in an executor, not the HA loop."""
 
+import json
 import os
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from time import time
+
+from .ip_intelligence import (
+    CACHE_SECONDS,
+    LOOKBACK_SECONDS,
+    MAX_CACHE,
+    profile_view,
+    utc_day,
+)
 
 RETENTION_DAYS = 90
 MAX_EVENTS = 50_000
@@ -54,6 +63,22 @@ class SecurityHistory:
         """)
         db.execute("CREATE INDEX IF NOT EXISTS events_ts ON events(ts)")
         db.execute("CREATE INDEX IF NOT EXISTS events_ip_ts ON events(ip, ts)")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS ip_profiles (
+                ip TEXT PRIMARY KEY,
+                checked_at REAL NOT NULL,
+                profile TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS intel_budget (
+                id INTEGER PRIMARY KEY CHECK(id=1),
+                day INTEGER NOT NULL,
+                used INTEGER NOT NULL,
+                pause_until REAL NOT NULL
+            )
+        """)
+        db.execute("INSERT OR IGNORE INTO intel_budget VALUES (1, 0, 0, 0)")
 
     def write(self, records, now=None):
         """Atomically append, expire and cap records; return fresh statistics."""
@@ -77,7 +102,92 @@ class SecurityHistory:
                 )""",
                 (self.max_events,),
             )
+            self._prune_profiles(db, now)
             return self._stats(db, now)
+
+    def _prune_profiles(self, db, now):
+        """Keep only profiles with retained observations, within the row and age caps."""
+        db.execute(
+            """DELETE FROM ip_profiles WHERE checked_at < ? OR NOT EXISTS (
+                   SELECT 1 FROM events WHERE events.ip = ip_profiles.ip
+               )""",
+            (now - self.retention_days * 86400,),
+        )
+        db.execute(
+            """DELETE FROM ip_profiles WHERE ip IN (
+                   SELECT ip FROM ip_profiles ORDER BY checked_at DESC, ip LIMIT -1 OFFSET ?
+               )""",
+            (MAX_CACHE,),
+        )
+
+    @staticmethod
+    def _intel_snapshot(db, now):
+        day, used, pause_until = db.execute(
+            "SELECT day, used, pause_until FROM intel_budget WHERE id=1"
+        ).fetchone()
+        return {
+            "requests_today": used if day == utc_day(now) else 0,
+            "pause_until": pause_until,
+            "cached_profiles": db.execute(
+                "SELECT COUNT(*) FROM ip_profiles"
+            ).fetchone()[0],
+        }
+
+    def intel_snapshot(self, now):
+        with closing(self._connect()) as db:
+            return self._intel_snapshot(db, now)
+
+    def intel_candidates(self, now, limit):
+        """Recent external sources with no profile or a stale profile and new activity."""
+        with closing(self._connect()) as db:
+            return [
+                row[0]
+                for row in db.execute(
+                    """SELECT e.ip FROM events AS e LEFT JOIN ip_profiles AS p ON e.ip=p.ip
+                       WHERE e.scope='external' AND e.ts BETWEEN ? AND ?
+                       GROUP BY e.ip
+                       HAVING p.checked_at IS NULL
+                           OR (p.checked_at<=? AND MAX(e.ts)>p.checked_at)
+                       ORDER BY MAX(e.ts) DESC, e.ip LIMIT ?""",
+                    (now - LOOKBACK_SECONDS, now, now - CACHE_SECONDS, limit),
+                )
+            ]
+
+    def intel_reserve(self, now, daily_limit):
+        """Consume budget before a network call; failed requests count as well."""
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            stats = self._intel_snapshot(db, now)
+            if stats["pause_until"] > now:
+                return dict(stats, reason="provider_limit")
+            if stats["requests_today"] >= daily_limit:
+                return dict(stats, reason="local_limit")
+            db.execute(
+                "UPDATE intel_budget SET day=?, used=? WHERE id=1",
+                (utc_day(now), stats["requests_today"] + 1),
+            )
+            return dict(self._intel_snapshot(db, now), reason="reserved")
+
+    def intel_pause(self, until):
+        with closing(self._connect()) as db, db:
+            db.execute(
+                "UPDATE intel_budget SET pause_until=MAX(pause_until, ?) WHERE id=1",
+                (until,),
+            )
+
+    def intel_save(self, ip, now, profile, pause_until=0):
+        with closing(self._connect()) as db, db:
+            db.execute(
+                """INSERT INTO ip_profiles (ip, checked_at, profile) VALUES (?, ?, ?)
+                   ON CONFLICT(ip) DO UPDATE SET checked_at=excluded.checked_at, profile=excluded.profile""",
+                (ip, now, json.dumps(profile, ensure_ascii=True)),
+            )
+            if pause_until:
+                db.execute(
+                    "UPDATE intel_budget SET pause_until=MAX(pause_until, ?) WHERE id=1",
+                    (pause_until,),
+                )
+            self._prune_profiles(db, now)
 
     @staticmethod
     def _stats(db, now):
@@ -145,6 +255,16 @@ class SecurityHistory:
                 item = dict(row)
                 item["first_seen"] = _utc(item["first_seen"])
                 item["last_seen"] = _utc(item["last_seen"])
+                cached = db.execute(
+                    "SELECT checked_at, profile FROM ip_profiles WHERE ip=?",
+                    (item["ip"],),
+                ).fetchone()
+                item["intelligence"] = profile_view(
+                    item["ip"],
+                    cached[0] if cached else None,
+                    cached[1] if cached else None,
+                    now,
+                )
                 sources.append(item)
             daily = [
                 dict(row)

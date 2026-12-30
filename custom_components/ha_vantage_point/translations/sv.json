@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Starta övervakning. Autentiseringsfel och observerade IP-blockeringar sparas lokalt med IP-adresser och filtrerade sökvägs- och klientetiketter i upp till 90 dagar (maximalt 50 000 poster). Inga externa uppslag görs."
+        "description": "Starta övervakning. Autentiseringsfel och observerade IP-blockeringar sparas lokalt med IP-adresser och filtrerade sökvägs- och klientetiketter i upp till 90 dagar (maximalt 50 000 poster). Externa IP-uppslag är inaktiverade som standard."
       }
     },
     "abort": {
@@ -49,6 +49,25 @@
       },
       "security_history_dropped": {
         "name": "Checkpoint Charlie tappade poster sedan start"
+      },
+      "intelligence_status": {
+        "name": "Checkpoint Charlie IP-uppslagningsstatus",
+        "state": {
+          "disabled": "Inaktiverad",
+          "ready": "Redo",
+          "checking": "Kontrollerar",
+          "local_limit": "Lokal dagsgräns nådd",
+          "provider_limit": "Leverantörens gräns nådd",
+          "auth_error": "Ogiltig API-nyckel",
+          "unavailable": "Leverantören är otillgänglig",
+          "storage_error": "Lagringsfel"
+        }
+      },
+      "intelligence_requests_today": {
+        "name": "Checkpoint Charlie IP-uppslag idag (UTC)"
+      },
+      "intelligence_cached_profiles": {
+        "name": "Checkpoint Charlie cachade IP-profiler"
       }
     }
   },
@@ -70,6 +89,22 @@
           "description": "Valfritt filter för en enskild IP-adress."
         }
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "IP Intelligence",
+        "description": "Aktivera frivilliga AbuseIPDB-uppslag för observerade publika IP-adresser från de senaste 24 timmarna. Endast IP-adress och uppslagsparametrar skickas. Inga missbruksrapporter skickas. Lämna nyckelfältet tomt för att behålla nuvarande nyckel när funktionen är aktiv. Vid inaktivering tas nyckeln bort men cachade profiler behålls. Nyckeln sparas i Home Assistants konfigurationslagring. Dagsgränsen räknar alla försök och återställs vid midnatt UTC.",
+        "data": {
+          "ip_intelligence_enabled": "Aktivera AbuseIPDB-uppslag",
+          "abuseipdb_api_key": "AbuseIPDB API-nyckel",
+          "ip_intelligence_daily_limit": "Maximalt antal uppslagsförsök per UTC-dygn"
+        }
+      }
+    },
+    "error": {
+      "invalid_api_key": "Ange en giltig API-nyckel utan blanksteg."
     }
   }
 }

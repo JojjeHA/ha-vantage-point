@@ -49,11 +49,13 @@ async def lifecycle(tmp_path):
         await report()
     for cycle in range(2):
         cleanup = []
-        entry = SimpleNamespace(entry_id="test", async_on_unload=cleanup.append)
+        entry = SimpleNamespace(
+            entry_id="test", options={}, async_on_unload=cleanup.append
+        )
         assert await integration.async_setup_entry(hass, entry)
         entities = []
         await sensor.async_setup_entry(hass, entry, entities.extend)
-        assert len(entities) == 13
+        assert len(entities) == 16
         by_key = {entity.translation_key: entity for entity in entities}
         assert by_key["watchdog"].native_value == 1
         assert by_key["security_history_status"].native_value == 1
@@ -101,3 +103,176 @@ async def lifecycle(tmp_path):
     await integration.async_remove_entry(hass, entry)
     assert await Store(hass, 1, DOMAIN).async_load() is None
     assert not Path(hass.config.path(".storage", DB_NAME)).exists()
+
+
+def test_abuseipdb_adapter():
+    import json
+    from unittest.mock import MagicMock
+
+    from custom_components.ha_vantage_point.abuseipdb import CHECK_URL, AbuseIPDB
+    from custom_components.ha_vantage_point.ip_intelligence import ProviderError
+
+    async def exercise():
+        session = MagicMock()
+        response = session.get.return_value.__aenter__.return_value
+        response.status = 200
+        response.headers = {}
+
+        async def chunks(_size):
+            yield json.dumps(
+                {
+                    "data": {
+                        "ipAddress": "8.8.8.8",
+                        "isPublic": True,
+                        "abuseConfidenceScore": 0,
+                    }
+                }
+            ).encode()
+
+        response.content.iter_chunked = chunks
+        client = AbuseIPDB(session, "dummy-key")
+        data, pause = await client.async_check("8.8.8.8")
+        assert data["abuse_confidence_score"] == 0 and pause == 0
+        args, kwargs = session.get.call_args
+        assert args == (CHECK_URL,)
+        assert kwargs["headers"]["Key"] == "dummy-key"
+        assert kwargs["allow_redirects"] is False
+        assert kwargs["params"] == {"ipAddress": "8.8.8.8", "maxAgeInDays": "90"}
+        with pytest.raises(ProviderError):
+            await client.async_check("192.168.1.1")
+        assert session.get.call_count == 1
+        response.status = 429
+        response.headers = {"Retry-After": "120"}
+        with pytest.raises(ProviderError) as err:
+            await client.async_check("8.8.8.8")
+        assert err.value.status == "provider_limit"
+        response.status = 401
+        with pytest.raises(ProviderError) as err:
+            await client.async_check("8.8.8.8")
+        assert err.value.status == "auth_error"
+        assert "dummy-key" not in str(err.value)
+        response.status = 301
+        with pytest.raises(ProviderError):
+            await client.async_check("8.8.8.8")
+
+    asyncio.run(exercise())
+
+
+def test_options_flow():
+    from unittest.mock import PropertyMock
+
+    from custom_components.ha_vantage_point.const import (
+        INTEL_API_KEY,
+        INTEL_DAILY_LIMIT,
+        INTEL_ENABLED,
+    )
+
+    async def exercise():
+        flow = config_flow.VantagePointOptionsFlow()
+        entry = SimpleNamespace(
+            options={
+                INTEL_ENABLED: True,
+                INTEL_API_KEY: "saved-key",
+                INTEL_DAILY_LIMIT: 100,
+            }
+        )
+        with patch.object(
+            config_flow.VantagePointOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=entry,
+        ):
+            form = await flow.async_step_init()
+            assert "saved-key" not in repr(form["data_schema"])
+            result = await flow.async_step_init(
+                {INTEL_ENABLED: True, INTEL_DAILY_LIMIT: 100}
+            )
+            assert result["data"][INTEL_API_KEY] == "saved-key"
+            result = await flow.async_step_init(
+                {INTEL_ENABLED: False, INTEL_DAILY_LIMIT: 100}
+            )
+            assert not result["data"][INTEL_API_KEY]
+            entry.options = {}
+            result = await flow.async_step_init(
+                {INTEL_ENABLED: True, INTEL_DAILY_LIMIT: 100}
+            )
+            assert result["errors"][INTEL_API_KEY] == "invalid_api_key"
+
+    asyncio.run(exercise())
+
+
+def test_enabled_intelligence_lifecycle(tmp_path):
+    """Test end-to-end integration with a fake provider (no live key or traffic)."""
+    from custom_components.ha_vantage_point import runtime
+    from custom_components.ha_vantage_point.const import (
+        INTEL_API_KEY,
+        INTEL_DAILY_LIMIT,
+        INTEL_ENABLED,
+    )
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        hass.config_entries = Mock()
+        hass.config_entries.async_forward_entry_setups = AsyncMock()
+        hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+        hass.auth = Mock()
+        hass.auth.async_get_user = AsyncMock(
+            return_value=SimpleNamespace(is_admin=True)
+        )
+        assert await integration.async_setup(hass, {})
+        cleanup = []
+        entry = SimpleNamespace(
+            entry_id="test",
+            options={
+                INTEL_ENABLED: True,
+                INTEL_API_KEY: "fake-key",
+                INTEL_DAILY_LIMIT: 10,
+            },
+            async_on_unload=cleanup.append,
+        )
+        fake = AsyncMock(
+            return_value=(
+                {
+                    "provider": "AbuseIPDB",
+                    "country_code": "SE",
+                    "abuse_confidence_score": 10,
+                },
+                0,
+            )
+        )
+        with (
+            patch.object(runtime, "async_get_clientsession"),
+            patch.object(runtime, "AbuseIPDB") as client,
+        ):
+            client.return_value.async_check = fake
+            assert await integration.async_setup_entry(hass, entry)
+            await entry.runtime_data.intel_task
+            assert fake.await_count == 0
+            for ip in ("8.8.8.8", "10.0.0.1", "8.8.8.8"):
+                logging.getLogger(LOGGER).warning(
+                    "Login attempt or request with invalid authentication from client (%s).",
+                    ip,
+                )
+            await entry.runtime_data.async_persist()
+            await entry.runtime_data.intel_task
+            fake.assert_awaited_once_with("8.8.8.8")
+            report = await hass.services.async_call(
+                DOMAIN,
+                integration.HISTORY_ACTION,
+                {"ip": "8.8.8.8"},
+                blocking=True,
+                return_response=True,
+                context=Context(user_id="admin"),
+            )
+            assert report["sources"][0]["intelligence"]["status"] == "fresh"
+            assert (
+                report["sources"][0]["intelligence"]["profile"]["country_code"] == "SE"
+            )
+            assert report["ip_intelligence"]["requests_today"] == 1
+            assert "fake-key" not in repr(report)
+            assert await integration.async_unload_entry(hass, entry)
+            for unsubscribe in cleanup:
+                unsubscribe()
+            assert entry.runtime_data.intel_task.done()
+
+    asyncio.run(exercise())

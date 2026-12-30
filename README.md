@@ -4,11 +4,11 @@
 
 [![Validate](https://github.com/JojjeHA/ha-vantage-point/actions/workflows/validate.yml/badge.svg)](https://github.com/JojjeHA/ha-vantage-point/actions/workflows/validate.yml)
 
-A local monitoring integration for Home Assistant. The current development build exposes thirteen sensors on one device. Use the counts to see whether rejected requests, automation starts or logged errors are increasing.
+A local monitoring integration for Home Assistant. The current development build exposes sixteen sensors on one device. Use the counts to see whether rejected requests, automation starts or logged errors are increasing.
 
 | Module | What the first beta measures |
 | --- | --- |
-| Checkpoint Charlie | Local, external and unclassified authentication failures, observed IP bans, local event history, source grouping, rolling security statistics and storage diagnostics |
+| Checkpoint Charlie | Local, external and unclassified authentication failures, observed IP bans, local event history, source grouping, rolling security statistics, optional IP reputation and storage diagnostics |
 | Automation Monitor | Observed automation starts, including manual runs |
 | System Monitor | Error and critical records from Home Assistant and custom components |
 | Watchdog | Whether the log handler is attached and the HTTP warning path appears enabled (1 = active, 0 = check configuration) |
@@ -55,11 +55,29 @@ data:
 
 The response contains total events/failures/bans, recent sanitized events, grouped source IP addresses with first/last observation times within the selected period, and UTC daily counts. Add an optional `ip` field to filter the report by one address. Limits: 1–90 days, 1–200 events and source groups per response. Truncation flags indicate when further rows exist. This action requires an authenticated administrator, including when called through an API; context-free service calls are rejected.
 
+## IP Intelligence (optional)
+
+Checkpoint Charlie can enrich recently observed external IP addresses using the read-only [AbuseIPDB Check API](https://docs.abuseipdb.com/api/v2). The feature is **off by default**. Local history and all existing counters keep working without an API account.
+
+1. Create your own account at [AbuseIPDB](https://www.abuseipdb.com/) and generate a personal API key.
+2. In Home Assistant, open **Settings → Devices & services → HA Vantage Point → Configure**.
+3. Enable **Enable AbuseIPDB checks**, enter the API key, set the daily limit and submit. The integration reloads automatically. Leave the key field blank to retain an existing key while enabled. Disabling erases the stored key but retains cached profiles.
+
+The API key is stored in Home Assistant's config entry storage just like other integration credentials. Protect your configuration and backups, and never commit the key to source control or include it in diagnostics. The key is sent only in the HTTPS authentication header; redirects are disabled. The API request includes only the observed public IP and a 90-day reputation report window, not your local events, URLs, usernames or client details. No abuse reports are submitted.
+
+The background worker runs approximately once per minute, checks at most five distinct public sources per cycle, and prioritizes recently observed sources. It looks back 24 hours for eligible events, caches successful profiles for 24 hours and refreshes a stale profile only when there has been a new observation. Expired profiles can remain visible with a stale marker while the corresponding local history is retained. The cache is capped at 5,000 profiles and pruned alongside the security history. Local and special-purpose IPs are never queried.
+
+The default local budget is 100 requests per UTC day (configurable from 1 to 1,000). Attempts, including failed requests, consume this budget, which is persisted across reloads. The provider's rate-limit reset or retry delay is also respected and persisted. Transient errors pause new checks for five minutes; an invalid API key pauses checking until reload. These pauses do not stop local monitoring.
+
+The existing administrator-only `ha_vantage_point.security_history` action now includes an `intelligence` object for each source and a top-level `ip_intelligence` status. The profile includes the provider, country code, ISP, usage type, domain, up to eight hostnames, Tor indicator, provider whitelist flag, abuse confidence score (0–100), total reports, distinct reporter count and last report time where available. Freshness indicates the profile's age, not whether the IP is safe. A zero score does not establish trust; country and provider information do not identify an attacker or their physical location. Client hints remain unverified. ASN and city-level geolocation are not returned by the standard AbuseIPDB check API; no second lookup provider is used.
+
+Three additional diagnostic sensors show lookup status, requests used today (UTC) and the number of cached profiles. If there are no eligible sources, no requests are needed. "Ready" is not a successful authentication test until a lookup takes place. Provider errors never initiate blocking.
+
 ## Privacy
 
 The event history stores IP addresses, UTC timestamps, event type, address scope, fixed route labels and coarse, unverified user-agent families. It does not retain original messages, DNS hostnames, raw URLs, query strings, credentials, full user-agent strings or arbitrary path segments. Examples of known Home Assistant paths are preserved, while dynamic and unknown paths are redacted. IP addresses are never placed in sensor states or attributes. The database is local, is included in backups if the configuration storage is backed up, and is deleted when this integration is removed (backups are not affected).
 
-No external IP enrichment, notifications or access-control changes are included yet. A proxy may hide the true originating address, and browser/client hints may be spoofed. Home Assistant's own logs may still contain sensitive details; redact them before opening issues.
+External IP enrichment is optional and disabled by default; see the data-sharing and caching details above. No automatic notifications, abuse reporting or access-control changes are included yet. A proxy may hide the true originating address, and browser/client hints may be spoofed. Home Assistant's own logs may still contain sensitive details; redact them before opening issues.
 
 ## Development
 

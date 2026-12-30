@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Start monitoring. Authentication failures and observed bans are stored locally with IP addresses and redacted route and client labels for up to 90 days (maximum 50,000 records). No external lookups are performed."
+        "description": "Start monitoring. Authentication failures and observed bans are stored locally with IP addresses and redacted route and client labels for up to 90 days (maximum 50,000 records). External IP lookups are disabled by default."
       }
     },
     "abort": {
@@ -49,6 +49,25 @@
       },
       "security_history_dropped": {
         "name": "Checkpoint Charlie dropped records since start"
+      },
+      "intelligence_status": {
+        "name": "Checkpoint Charlie IP intelligence status",
+        "state": {
+          "disabled": "Disabled",
+          "ready": "Ready",
+          "checking": "Checking",
+          "local_limit": "Local daily limit reached",
+          "provider_limit": "Provider limit reached",
+          "auth_error": "Invalid API key",
+          "unavailable": "Provider unavailable",
+          "storage_error": "Storage error"
+        }
+      },
+      "intelligence_requests_today": {
+        "name": "Checkpoint Charlie IP lookup requests today (UTC)"
+      },
+      "intelligence_cached_profiles": {
+        "name": "Checkpoint Charlie cached IP profiles"
       }
     }
   },
@@ -70,6 +89,22 @@
           "description": "Optional filter for a single source IP address."
         }
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "IP Intelligence",
+        "description": "Enable optional AbuseIPDB checks for observed public IP addresses from the last 24 hours. Only the IP address and lookup parameters are sent. No abuse reports are submitted. Leave the key blank to retain the current key when enabled. Disabling removes the stored key but retains cached profiles. The key is saved in Home Assistant configuration storage. The daily limit counts all attempted requests and resets at midnight UTC.",
+        "data": {
+          "ip_intelligence_enabled": "Enable AbuseIPDB checks",
+          "abuseipdb_api_key": "AbuseIPDB API key",
+          "ip_intelligence_daily_limit": "Maximum lookup attempts per UTC day"
+        }
+      }
+    },
+    "error": {
+      "invalid_api_key": "Enter a valid API key without whitespace."
     }
   }
 }

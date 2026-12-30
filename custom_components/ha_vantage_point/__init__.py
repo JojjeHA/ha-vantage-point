@@ -65,9 +65,9 @@ async def async_setup(hass, config):
 
 async def async_setup_entry(hass, entry):
     """Load storage and start observation once the sensor platform is ready."""
-    runtime = await Runtime.async_create(hass)
+    runtime = await Runtime.async_create(hass, entry.options)
     entry.runtime_data = runtime
-    await runtime.async_persist()
+    await runtime.async_persist(schedule_lookup=False)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     hass.data[DOMAIN] = runtime
     monitor = runtime.monitor
@@ -80,8 +80,9 @@ async def async_setup_entry(hass, entry):
         async_track_time_interval(hass, runtime.async_persist, timedelta(minutes=1))
     )
     entry.async_on_unload(
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, runtime.async_persist)
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, runtime.async_stop)
     )
+    runtime._schedule_intelligence()
     return True
 
 
