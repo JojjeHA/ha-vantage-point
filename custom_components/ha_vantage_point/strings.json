@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Start local monitoring. HA Vantage Point saves aggregate counts only. No external lookups are performed."
+        "description": "Start monitoring. Authentication failures and observed bans are stored locally with IP addresses and redacted route and client labels for up to 90 days (maximum 50,000 records). No external lookups are performed."
       }
     },
     "abort": {
@@ -31,6 +31,44 @@
       },
       "watchdog": {
         "name": "Watchdog logging hooks (1 = active)"
+      },
+      "security_failures_24h": {
+        "name": "Checkpoint Charlie authentication failures last 24h"
+      },
+      "security_external_sources_24h": {
+        "name": "Checkpoint Charlie unique external IPs last 24h"
+      },
+      "security_probes_24h": {
+        "name": "Checkpoint Charlie suspected probes last 24h"
+      },
+      "security_repeat_sources_10m": {
+        "name": "Checkpoint Charlie repeated sources last 10m"
+      },
+      "security_history_status": {
+        "name": "Checkpoint Charlie history storage (1 = active)"
+      },
+      "security_history_dropped": {
+        "name": "Checkpoint Charlie dropped records since start"
+      }
+    }
+  },
+  "services": {
+    "security_history": {
+      "name": "Get security history",
+      "description": "Return sanitized security events, sources and daily counts. Administrator only.",
+      "fields": {
+        "days": {
+          "name": "Days",
+          "description": "Number of days to look back, up to 90."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "Maximum rows per events and sources list."
+        },
+        "ip": {
+          "name": "IP address",
+          "description": "Optional filter for a single source IP address."
+        }
       }
     }
   }

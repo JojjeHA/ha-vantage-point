@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Starta lokal övervakning. HA Vantage Point sparar bara räknarvärden. Inga externa uppslag görs."
+        "description": "Starta övervakning. Autentiseringsfel och observerade IP-blockeringar sparas lokalt med IP-adresser och filtrerade sökvägs- och klientetiketter i upp till 90 dagar (maximalt 50 000 poster). Inga externa uppslag görs."
       }
     },
     "abort": {
@@ -31,6 +31,44 @@
       },
       "watchdog": {
         "name": "Watchdog loggövervakning (1 = aktiv)"
+      },
+      "security_failures_24h": {
+        "name": "Checkpoint Charlie autentiseringsfel senaste 24 h"
+      },
+      "security_external_sources_24h": {
+        "name": "Checkpoint Charlie unika externa IP-adresser senaste 24 h"
+      },
+      "security_probes_24h": {
+        "name": "Checkpoint Charlie misstänkta sonderingar senaste 24 h"
+      },
+      "security_repeat_sources_10m": {
+        "name": "Checkpoint Charlie upprepade källor senaste 10 min"
+      },
+      "security_history_status": {
+        "name": "Checkpoint Charlie historiklagring (1 = aktiv)"
+      },
+      "security_history_dropped": {
+        "name": "Checkpoint Charlie tappade poster sedan start"
+      }
+    }
+  },
+  "services": {
+    "security_history": {
+      "name": "Hämta säkerhetshistorik",
+      "description": "Returnerar filtrerade säkerhetshändelser, källor och antal per dag. Endast administratörer.",
+      "fields": {
+        "days": {
+          "name": "Dagar",
+          "description": "Antal dagar bakåt, upp till 90."
+        },
+        "limit": {
+          "name": "Gräns",
+          "description": "Maximalt antal rader per lista för händelser och källor."
+        },
+        "ip": {
+          "name": "IP-adress",
+          "description": "Valfritt filter för en enskild IP-adress."
+        }
       }
     }
   }

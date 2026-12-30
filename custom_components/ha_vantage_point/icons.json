@@ -21,6 +21,24 @@
       },
       "watchdog": {
         "default": "mdi:heart-pulse"
+      },
+      "security_failures_24h": {
+        "default": "mdi:shield-alert"
+      },
+      "security_external_sources_24h": {
+        "default": "mdi:ip-network"
+      },
+      "security_probes_24h": {
+        "default": "mdi:radar"
+      },
+      "security_repeat_sources_10m": {
+        "default": "mdi:repeat"
+      },
+      "security_history_status": {
+        "default": "mdi:database-check"
+      },
+      "security_history_dropped": {
+        "default": "mdi:database-alert"
       }
     }
   }
