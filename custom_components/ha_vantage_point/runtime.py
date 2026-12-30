@@ -7,8 +7,10 @@ import sqlite3
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .abuseipdb import AbuseIPDB
+from .alert_delivery import AlertDelivery
 from .const import DOMAIN, INTEL_API_KEY, INTEL_DAILY_LIMIT, INTEL_ENABLED
 from .ip_intelligence import (
     DEFAULT_DAILY_LIMIT,
@@ -17,6 +19,7 @@ from .ip_intelligence import (
     valid_key,
 )
 from .monitor import Monitor
+from .security_alerts import AlertSettings, AlertWorker
 from .security_history import DB_NAME, SecurityHistory
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,6 +48,15 @@ class Runtime:
             daily_limit=limit,
         )
         self.intel_task = None
+        settings = AlertSettings.from_options(options)
+        self.alerts = AlertWorker(
+            self.history,
+            hass.async_add_executor_job,
+            settings,
+            AlertDelivery(hass, settings).async_deliver,
+            lambda: dt_util.now().time(),
+        )
+        self.alert_task = None
 
     @classmethod
     async def async_create(cls, hass, options):
@@ -87,14 +99,26 @@ class Runtime:
             self.intelligence.async_run(), "HA Vantage Point IP intelligence"
         )
 
+    def _schedule_alerts(self):
+        if self.alert_task is not None and not self.alert_task.done():
+            return
+        self.alert_task = self.hass.async_create_background_task(
+            self.alerts.async_run(), "HA Vantage Point security alerts"
+        )
+
     async def async_persist(self, _event=None, *, schedule_lookup=True):
         async with self.lock:
             if self.active:
                 if await self._persist():
                     if schedule_lookup:
                         self._schedule_intelligence()
-                elif self.intelligence.enabled:
-                    self.intelligence.status = "storage_error"
+                        self._schedule_alerts()
+                else:
+                    if self.intelligence.enabled:
+                        self.intelligence.status = "storage_error"
+                    self.alerts.status = "storage_error"
+                    self.alerts.assessment = None
+                    self.alerts.attempts = None
 
     async def async_report(self, days, limit, ip):
         async with self.lock:
@@ -115,18 +139,21 @@ class Runtime:
                 "security_history_dropped"
             )
             result["ip_intelligence"] = self.intelligence.snapshot()
+            result["security_alerts"] = self.alerts.snapshot()
             return result
 
     async def async_close(self):
         async with self.lock:
             self.active = False
             self.intelligence.stop()
-            if self.intel_task is not None:
-                try:
-                    await asyncio.shield(self.intel_task)
-                except asyncio.CancelledError:
-                    if not self.intel_task.cancelled():
-                        raise
+            self.alerts.stop()
+            for task in (self.intel_task, self.alert_task):
+                if task is not None:
+                    try:
+                        await asyncio.shield(task)
+                    except asyncio.CancelledError:
+                        if not task.cancelled():
+                            raise
             await self._persist()
 
     async def async_stop(self, _event):

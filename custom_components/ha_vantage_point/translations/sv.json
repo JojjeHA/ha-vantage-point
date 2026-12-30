@@ -68,6 +68,34 @@
       },
       "intelligence_cached_profiles": {
         "name": "Checkpoint Charlie cachade IP-profiler"
+      },
+      "alerts_risk_level": {
+        "name": "Checkpoint Charlie risknivå",
+        "state": {
+          "normal": "Normal",
+          "low": "Låg",
+          "medium": "Måttlig",
+          "high": "Hög",
+          "critical": "Kritisk"
+        }
+      },
+      "alerts_reason_count": {
+        "name": "Checkpoint Charlie aktiva riskindikatorer"
+      },
+      "alerts_attempts_24h": {
+        "name": "Checkpoint Charlie notifieringsförsök senaste 24 h"
+      },
+      "alerts_status": {
+        "name": "Checkpoint Charlie notifieringsstatus",
+        "state": {
+          "disabled": "Inaktiverad",
+          "ready": "Redo",
+          "quiet_hours": "Tysta timmar",
+          "cooldown": "Paus mellan notifieringar",
+          "dispatching": "Skickar",
+          "delivery_error": "Leveransfel",
+          "storage_error": "Lagringsfel"
+        }
       }
     }
   },
@@ -93,7 +121,7 @@
   },
   "options": {
     "step": {
-      "init": {
+      "ip_intelligence": {
         "title": "IP Intelligence",
         "description": "Aktivera frivilliga AbuseIPDB-uppslag för observerade publika IP-adresser från de senaste 24 timmarna. Endast IP-adress och uppslagsparametrar skickas. Inga missbruksrapporter skickas. Lämna nyckelfältet tomt för att behålla nuvarande nyckel när funktionen är aktiv. Vid inaktivering tas nyckeln bort men cachade profiler behålls. Nyckeln sparas i Home Assistants konfigurationslagring. Dagsgränsen räknar alla försök och återställs vid midnatt UTC.",
         "data": {
@@ -101,10 +129,50 @@
           "abuseipdb_api_key": "AbuseIPDB API-nyckel",
           "ip_intelligence_daily_limit": "Maximalt antal uppslagsförsök per UTC-dygn"
         }
+      },
+      "init": {
+        "title": "Konfigurera HA Vantage Point",
+        "menu_options": {
+          "ip_intelligence": "IP Intelligence",
+          "security_alerts": "Säkerhetsnotifieringar",
+          "risk_thresholds": "Riskgränser och betrodda källor"
+        }
+      },
+      "security_alerts": {
+        "title": "Säkerhetsnotifieringar",
+        "description": "Notifieringar är avstängda som standard. Riskbedömningen görs lokalt oavsett. Vid aktivering skickas en filtrerad händelse per grupperad notifiering. Välj beständig notifiering och eventuellt en notifierare. Notiser under tysta timmar skjuts upp; kritisk risk kan gå förbi tysta timmar bara om det aktiveras här. Detta aktiverar inte kritiska ljud i operativsystemet.",
+        "data": {
+          "alerts_enabled": "Aktivera säkerhetsnotifieringar",
+          "alerts_min_severity": "Lägsta risknivå för notifiering",
+          "alerts_cooldown_minutes": "Minuter mellan grupperade notifieringar",
+          "alerts_quiet_enabled": "Respektera tysta timmar",
+          "alerts_quiet_start": "Tysta timmar börjar (lokal tid)",
+          "alerts_quiet_end": "Tysta timmar slutar (lokal tid)",
+          "alerts_critical_bypass": "Tillåt notifieringar om kritisk risk under tysta timmar",
+          "alerts_persistent": "Skapa beständig Home Assistant-notifiering",
+          "alerts_notify_action": "Frivillig äldre notify-åtgärd (notify.example)",
+          "alerts_notify_entity": "Frivillig notifieringsentitet",
+          "alerts_language": "Notifieringsspråk (auto, en, sv)"
+        }
+      },
+      "risk_thresholds": {
+        "title": "Riskgränser och betrodda källor",
+        "description": "Betrodda adresser och strikta CIDR-nät undantas enbart från riskbedömning och notifieringar; ursprunglig historik, räknare och frivilliga IP-uppslag är oförändrade. Ange upp till 100 adresser eller nät. Undanta inte ett helt nät oavsiktligt. Säkerhetsprofil används enbart tillsammans med färska lokala observationer och så länge profilen är aktuell.",
+        "data": {
+          "alerts_repeat_threshold": "Autentiseringsfel per IP på 10 minuter",
+          "alerts_distributed_threshold": "Unika externa IP-adresser på 15 minuter",
+          "alerts_burst_threshold": "Totalt antal autentiseringsfel på 5 minuter",
+          "alerts_reputation_threshold": "Förhöjd AbuseIPDB-säkerhetspoäng",
+          "alerts_trusted_sources": "Betrodda IP-adresser / CIDR-nät (en per rad)"
+        }
       }
     },
     "error": {
-      "invalid_api_key": "Ange en giltig API-nyckel utan blanksteg."
+      "invalid_api_key": "Ange en giltig API-nyckel utan blanksteg.",
+      "invalid_notify": "Ange en giltig notify-åtgärd eller entitet.",
+      "choose_one_notify": "Välj antingen en äldre notify-åtgärd eller en notifieringsentitet, inte båda.",
+      "invalid_time": "Ange en giltig lokal tid.",
+      "invalid_trusted_sources": "Ange giltiga IP-adresser eller strikta CIDR-nät, högst 100. Nät som omfattar alla adresser är inte tillåtna."
     }
   }
 }

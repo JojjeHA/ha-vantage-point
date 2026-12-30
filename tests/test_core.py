@@ -55,7 +55,7 @@ async def lifecycle(tmp_path):
         assert await integration.async_setup_entry(hass, entry)
         entities = []
         await sensor.async_setup_entry(hass, entry, entities.extend)
-        assert len(entities) == 16
+        assert len(entities) == 20
         by_key = {entity.translation_key: entity for entity in entities}
         assert by_key["watchdog"].native_value == 1
         assert by_key["security_history_status"].native_value == 1
@@ -182,18 +182,18 @@ def test_options_flow():
             new_callable=PropertyMock,
             return_value=entry,
         ):
-            form = await flow.async_step_init()
+            form = await flow.async_step_ip_intelligence()
             assert "saved-key" not in repr(form["data_schema"])
-            result = await flow.async_step_init(
+            result = await flow.async_step_ip_intelligence(
                 {INTEL_ENABLED: True, INTEL_DAILY_LIMIT: 100}
             )
             assert result["data"][INTEL_API_KEY] == "saved-key"
-            result = await flow.async_step_init(
+            result = await flow.async_step_ip_intelligence(
                 {INTEL_ENABLED: False, INTEL_DAILY_LIMIT: 100}
             )
             assert not result["data"][INTEL_API_KEY]
             entry.options = {}
-            result = await flow.async_step_init(
+            result = await flow.async_step_ip_intelligence(
                 {INTEL_ENABLED: True, INTEL_DAILY_LIMIT: 100}
             )
             assert result["errors"][INTEL_API_KEY] == "invalid_api_key"
@@ -274,5 +274,198 @@ def test_enabled_intelligence_lifecycle(tmp_path):
             for unsubscribe in cleanup:
                 unsubscribe()
             assert entry.runtime_data.intel_task.done()
+
+    asyncio.run(exercise())
+
+
+def test_security_alert_options():
+    from unittest.mock import PropertyMock
+
+    async def exercise():
+        flow = config_flow.VantagePointOptionsFlow()
+        entry = SimpleNamespace(options={"abuseipdb_api_key": "existing-secret"})
+        with patch.object(
+            config_flow.VantagePointOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=entry,
+        ):
+            menu = await flow.async_step_init()
+            assert set(menu["menu_options"]) == {
+                "ip_intelligence",
+                "security_alerts",
+                "risk_thresholds",
+            }
+            form = await flow.async_step_security_alerts()
+            assert "existing-secret" not in repr(form["data_schema"])
+            valid = form["data_schema"](
+                {
+                    "alerts_enabled": True,
+                    "alerts_notify_action": "notify.notify_johannes",
+                }
+            )
+            result = await flow.async_step_security_alerts(valid)
+            assert result["data"]["alerts_enabled"] is True
+            assert result["data"]["abuseipdb_api_key"] == "existing-secret"
+            assert result["data"]["alerts_notify_action"] == "notify.notify_johannes"
+            result = await flow.async_step_security_alerts(
+                {"alerts_notify_action": "switch.turn_on"}
+            )
+            assert result["errors"]["alerts_notify_action"] == "invalid_notify"
+            result = await flow.async_step_security_alerts(
+                {
+                    "alerts_notify_action": "notify.mobile_app",
+                    "alerts_notify_entity": "notify.phone",
+                }
+            )
+            assert result["errors"]["base"] == "choose_one_notify"
+            result = await flow.async_step_risk_thresholds(
+                {"alerts_trusted_sources": "192.168.1.0/24"}
+            )
+            assert result["data"]["alerts_trusted_sources"] == "192.168.1.0/24"
+            result = await flow.async_step_risk_thresholds(
+                {"alerts_trusted_sources": "0.0.0.0/0"}
+            )
+            assert (
+                result["errors"]["alerts_trusted_sources"] == "invalid_trusted_sources"
+            )
+
+    asyncio.run(exercise())
+
+
+def test_security_alert_lifecycle(tmp_path):
+    from custom_components.ha_vantage_point.security_alerts import ALERT_EVENT
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        hass.config_entries = Mock()
+        hass.config_entries.async_forward_entry_setups = AsyncMock()
+        hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+        hass.auth = Mock()
+        hass.auth.async_get_user = AsyncMock(
+            return_value=SimpleNamespace(is_admin=True)
+        )
+        assert await integration.async_setup(hass, {})
+        received = []
+        notices = []
+        mobile = []
+
+        async def collect_notice(call):
+            notices.append(dict(call.data))
+
+        async def collect_mobile(call):
+            mobile.append(dict(call.data))
+
+        hass.services.async_register(
+            "persistent_notification", "create", collect_notice
+        )
+        hass.services.async_register("notify", "notify_johannes", collect_mobile)
+        unsub = hass.bus.async_listen(
+            ALERT_EVENT, lambda event: received.append(dict(event.data))
+        )
+
+        cleanup = []
+        entry = SimpleNamespace(
+            entry_id="test",
+            options={
+                "alerts_enabled": True,
+                "alerts_quiet_enabled": False,
+                "alerts_notify_action": "notify.notify_johannes",
+                "alerts_language": "sv",
+            },
+            async_on_unload=cleanup.append,
+        )
+        assert await integration.async_setup_entry(hass, entry)
+        await entry.runtime_data.alert_task
+        assert not notices and not mobile
+        for _ in range(5):
+            logging.getLogger(LOGGER).warning(
+                "Login attempt or request with invalid authentication from client "
+                "(8.8.8.8). Requested URL: '/api/?token=PRIVATE'. (agent)"
+            )
+        await entry.runtime_data.async_persist()
+        await entry.runtime_data.alert_task
+        await hass.async_block_till_done()
+        assert len(received) == len(notices) == len(mobile) == 1
+        assert received[0]["severity"] == "medium"
+        assert notices[0]["notification_id"] == "ha_vantage_point_checkpoint_charlie"
+        assert "Måttlig" in mobile[0]["title"]
+        assert "8.8.8.8" not in repr(received + notices + mobile)
+        assert "PRIVATE" not in repr(received + notices + mobile)
+        report = await hass.services.async_call(
+            DOMAIN,
+            integration.HISTORY_ACTION,
+            {},
+            blocking=True,
+            return_response=True,
+            context=Context(user_id="admin"),
+        )
+        assert report["alert_history"][0]["outcome"] == "dispatched"
+        assert report["security_alerts"]["risk_level"] == "medium"
+        # Another evaluation does not send duplicate alerts.
+        await entry.runtime_data.async_persist()
+        await entry.runtime_data.alert_task
+        assert len(notices) == 1
+        assert await integration.async_unload_entry(hass, entry)
+        for unsubscribe in cleanup:
+            unsubscribe()
+        unsub()
+
+    asyncio.run(exercise())
+
+
+def test_notify_entity_without_title_support(tmp_path):
+    from custom_components.ha_vantage_point.alert_delivery import AlertDelivery
+    from custom_components.ha_vantage_point.security_alerts import AlertSettings
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        hass.states.async_set("notify.phone", "unknown", {"supported_features": 0})
+        calls = []
+
+        async def collect(call):
+            calls.append(dict(call.data))
+
+        hass.services.async_register("notify", "send_message", collect)
+        settings = AlertSettings.from_options(
+            {
+                "alerts_enabled": True,
+                "alerts_persistent": False,
+                "alerts_notify_entity": "notify.phone",
+                "alerts_language": "en",
+            }
+        )
+        result = await AlertDelivery(hass, settings).async_deliver(
+            {
+                "severity": "medium",
+                "current_severity": "medium",
+                "id": "test",
+                "incident_id": "test",
+                "deferred": False,
+                "observed_at": "2026-01-01T00:00:00+00:00",
+                "reasons": [],
+                "counts": {},
+                "thresholds": {},
+            }
+        )
+        assert result["notify"] is True
+        assert "Checkpoint Charlie" in calls[0]["message"]
+        assert "title" not in calls[0]
+        hass.states.async_remove("notify.phone")
+        result = await AlertDelivery(hass, settings).async_deliver(
+            {
+                "severity": "medium",
+                "current_severity": "medium",
+                "id": "test",
+                "incident_id": "test",
+                "deferred": False,
+                "observed_at": "2026-01-01T00:00:00+00:00",
+                "reasons": [],
+                "counts": {},
+                "thresholds": {},
+            }
+        )
+        assert result["notify"] is False
+        assert len(calls) == 1
 
     asyncio.run(exercise())

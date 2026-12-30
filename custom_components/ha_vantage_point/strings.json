@@ -68,6 +68,34 @@
       },
       "intelligence_cached_profiles": {
         "name": "Checkpoint Charlie cached IP profiles"
+      },
+      "alerts_risk_level": {
+        "name": "Checkpoint Charlie risk level",
+        "state": {
+          "normal": "Normal",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High",
+          "critical": "Critical"
+        }
+      },
+      "alerts_reason_count": {
+        "name": "Checkpoint Charlie active risk indicators"
+      },
+      "alerts_attempts_24h": {
+        "name": "Checkpoint Charlie alert attempts last 24h"
+      },
+      "alerts_status": {
+        "name": "Checkpoint Charlie alerts status",
+        "state": {
+          "disabled": "Disabled",
+          "ready": "Ready",
+          "quiet_hours": "Quiet hours",
+          "cooldown": "Cooldown",
+          "dispatching": "Dispatching",
+          "delivery_error": "Delivery error",
+          "storage_error": "Storage error"
+        }
       }
     }
   },
@@ -93,7 +121,7 @@
   },
   "options": {
     "step": {
-      "init": {
+      "ip_intelligence": {
         "title": "IP Intelligence",
         "description": "Enable optional AbuseIPDB checks for observed public IP addresses from the last 24 hours. Only the IP address and lookup parameters are sent. No abuse reports are submitted. Leave the key blank to retain the current key when enabled. Disabling removes the stored key but retains cached profiles. The key is saved in Home Assistant configuration storage. The daily limit counts all attempted requests and resets at midnight UTC.",
         "data": {
@@ -101,10 +129,50 @@
           "abuseipdb_api_key": "AbuseIPDB API key",
           "ip_intelligence_daily_limit": "Maximum lookup attempts per UTC day"
         }
+      },
+      "init": {
+        "title": "Configure HA Vantage Point",
+        "menu_options": {
+          "ip_intelligence": "IP Intelligence",
+          "security_alerts": "Security alerts",
+          "risk_thresholds": "Risk thresholds and trusted sources"
+        }
+      },
+      "security_alerts": {
+        "title": "Security alerts",
+        "description": "Alerts are off by default. Risk is assessed locally regardless. When enabled, a sanitized event is emitted for each grouped alert. Choose persistent notification and optionally one notifier. Quiet-hours summaries are deferred; critical risk can bypass quiet hours only when enabled here. This does not activate OS critical sounds.",
+        "data": {
+          "alerts_enabled": "Enable security alerts",
+          "alerts_min_severity": "Minimum risk level to notify",
+          "alerts_cooldown_minutes": "Minutes between grouped alerts",
+          "alerts_quiet_enabled": "Respect quiet hours",
+          "alerts_quiet_start": "Quiet hours start (local time)",
+          "alerts_quiet_end": "Quiet hours end (local time)",
+          "alerts_critical_bypass": "Allow critical risk alerts during quiet hours",
+          "alerts_persistent": "Create Home Assistant persistent notification",
+          "alerts_notify_action": "Optional legacy notify action (notify.example)",
+          "alerts_notify_entity": "Optional notify entity",
+          "alerts_language": "Notification language (auto, en, sv)"
+        }
+      },
+      "risk_thresholds": {
+        "title": "Risk thresholds and trusted sources",
+        "description": "Trusted addresses and strict CIDR networks are excluded from alert risk only; original history, counters and optional IP lookups remain unchanged. Enter up to 100 addresses or networks. Do not trust an entire network unless intended. Reputation is applied only alongside recent local observations and only while fresh.",
+        "data": {
+          "alerts_repeat_threshold": "Failures per IP in 10 minutes",
+          "alerts_distributed_threshold": "Distinct external IPs in 15 minutes",
+          "alerts_burst_threshold": "Total failures in 5 minutes",
+          "alerts_reputation_threshold": "Elevated AbuseIPDB confidence score",
+          "alerts_trusted_sources": "Trusted IPs / CIDRs (one per line)"
+        }
       }
     },
     "error": {
-      "invalid_api_key": "Enter a valid API key without whitespace."
+      "invalid_api_key": "Enter a valid API key without whitespace.",
+      "invalid_notify": "Enter a valid notify action or entity.",
+      "choose_one_notify": "Select either a legacy notify action or a notify entity, not both.",
+      "invalid_time": "Enter a valid local time.",
+      "invalid_trusted_sources": "Use valid IP addresses or strict CIDR networks, up to 100. All-address networks are not allowed."
     }
   }
 }
