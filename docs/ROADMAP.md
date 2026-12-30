@@ -1,11 +1,11 @@
 # Development roadmap
 
-The four modules share a local runtime. The first build contains aggregate sensors. The items below describe future work.
+The four modules share a local runtime. Aggregate sensors and the first Checkpoint Charlie history foundation are implemented. The remaining items describe future work.
 
 ## Checkpoint Charlie
 
-- Add bounded local SQLite history with daily cleanup, a configurable size limit and 90 days of retention by default. Restrict event details to administrators. Strip sensitive path segments, query strings and credentials before storage.
-- Group failures by source and time window. Show first and last observations, sanitized paths and unverified client hints. Keep local observations separate from third-party reputation.
+- Implemented: bounded local SQLite history, 90-day retention, 50,000-record cap, admin-only query action and fixed, redacted route labels. Configurable retention and row limits remain planned.
+- Implemented: source grouping, first/last observations within the query window, sanitized paths, unverified client families and UTC daily totals. Reputation enrichment and graphical panel remain planned.
 - Offer opt-in AbuseIPDB lookups for public addresses only, with a personal key, a 24-hour cache, quota handling and local fallback. No automatic abuse reporting or blocking.
 - Add explainable severity, trusted-source exceptions, charts, redacted export and configurable alerts. Start with five failures per address in ten minutes, ten sources in fifteen minutes and thirty failures in five minutes. Group alerts, respect quiet hours and require explicit opt-in for critical delivery.
 - Investigate reliable signals for successful logins and account changes before committing to coverage.

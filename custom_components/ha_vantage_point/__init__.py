@@ -1,54 +1,104 @@
-"""Local aggregate monitoring for Home Assistant."""
+"""Local monitoring for Home Assistant."""
 
 import logging
 from datetime import timedelta
 
+import voluptuous as vol
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import SupportsResponse
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.storage import Store
 
 from .automation_monitor import subscribe
+from .checkpoint_charlie import normalized_address
 from .const import DOMAIN
-from .monitor import Monitor
+from .runtime import Runtime
+from .security_history import DB_NAME, REPORT_LIMIT, RETENTION_DAYS, SecurityHistory
 
 PLATFORMS = [Platform.SENSOR]
+HISTORY_ACTION = "security_history"
+
+
+def _valid_ip(value):
+    try:
+        return str(normalized_address(value))
+    except ValueError as err:
+        raise vol.Invalid("Invalid IP address") from err
+
+
+async def async_setup(hass, config):
+    """Register the admin-only history action at integration setup."""
+
+    async def history(call):
+        # Do not expose details to unauthenticated/system service contexts.
+        if not call.context.user_id:
+            raise Unauthorized(context=call.context)
+        runtime = hass.data.get(DOMAIN)
+        if runtime is None:
+            raise HomeAssistantError("HA Vantage Point is not loaded")
+        return await runtime.async_report(
+            call.data["days"], call.data["limit"], call.data.get("ip")
+        )
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        HISTORY_ACTION,
+        history,
+        schema=vol.Schema(
+            {
+                vol.Optional("days", default=7): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=RETENTION_DAYS)
+                ),
+                vol.Optional("limit", default=50): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=REPORT_LIMIT)
+                ),
+                vol.Optional("ip"): vol.All(str, _valid_ip),
+            }
+        ),
+        supports_response=SupportsResponse.ONLY,
+    )
+    return True
 
 
 async def async_setup_entry(hass, entry):
-    """Load counters and start observation once the sensor platform is ready."""
-    store = Store(hass, 1, DOMAIN)
-    monitor = Monitor(await store.async_load())
-    entry.runtime_data = monitor
-    saved = monitor.snapshot()
-
-    async def persist(_event):
-        nonlocal saved
-        data = monitor.snapshot()
-        if data != saved:
-            await store.async_save(data)
-            saved = data
-
+    """Load storage and start observation once the sensor platform is ready."""
+    runtime = await Runtime.async_create(hass)
+    entry.runtime_data = runtime
+    await runtime.async_persist()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    hass.data[DOMAIN] = runtime
+    monitor = runtime.monitor
     root = logging.getLogger()
     root.addHandler(monitor)
     entry.async_on_unload(lambda: root.removeHandler(monitor))
     entry.async_on_unload(monitor.close)
     entry.async_on_unload(subscribe(hass, monitor))
     entry.async_on_unload(
-        async_track_time_interval(hass, persist, timedelta(minutes=1))
+        async_track_time_interval(hass, runtime.async_persist, timedelta(minutes=1))
     )
-    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, persist))
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, runtime.async_persist)
+    )
     return True
 
 
 async def async_unload_entry(hass, entry):
-    """Flush counters on reload."""
+    """Stop ingestion and flush the local databases on reload."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    await Store(hass, 1, DOMAIN).async_save(entry.runtime_data.snapshot())
+    runtime = entry.runtime_data
+    hass.data.pop(DOMAIN, None)
+    root = logging.getLogger()
+    root.removeHandler(runtime.monitor)
+    await runtime.async_close()
     return True
 
 
 async def async_remove_entry(hass, entry):
-    """Delete local counters when the integration is removed."""
+    """Delete local counters and history when the integration is removed."""
     await Store(hass, 1, DOMAIN).async_remove()
+    history = SecurityHistory(hass.config.path(".storage", DB_NAME))
+    await hass.async_add_executor_job(history.remove)

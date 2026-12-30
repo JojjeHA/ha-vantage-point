@@ -35,7 +35,7 @@ def test_localizations():
         == sv["entity"]["sensor"].keys()
         == read(COMP / "icons.json")["entity"]["sensor"].keys()
     )
-    assert len(keys) == 7
+    assert len(keys) == 13
     for data in (strings, sv):
         assert data["config"]["step"]["user"]["description"]
         assert data["config"]["abort"]["already_configured"]
@@ -56,3 +56,14 @@ def test_workflow():
     )
     assert {"push", "pull_request", "workflow_dispatch"} <= flow["on"].keys()
     assert {"tests", "hassfest", "hacs"} <= flow["jobs"].keys()
+
+
+def test_service_fields_localized():
+    actions = yaml.safe_load((COMP / "services.yaml").read_text())
+    for name in ("strings.json", "translations/en.json", "translations/sv.json"):
+        metadata = read(COMP / name)["services"]
+        assert metadata.keys() == actions.keys()
+        assert (
+            metadata["security_history"]["fields"].keys()
+            == actions["security_history"]["fields"].keys()
+        )
