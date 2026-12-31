@@ -33,13 +33,26 @@ The module starts observing when this version loads. It observes automations wit
 | Automations | Search the current inventory by friendly name or entity ID. Sort by starts, name, logged errors, bursts or conflicts. Last observed start may precede the selected period. |
 | Findings | Filter by error, possible loop or possible conflict. Search by automation or target ID. For a conflict the earlier command is shown first. Check each automation's **Traces** at the displayed time before changing anything. |
 | Inactivity | Select 30 or 90 days of accumulated enabled observation time since the last start or reset. This threshold is independent of the chart period. The list starts empty. |
+| Exceptions | Search active per-automation rules, see the expiration time and restore one default at a time. |
+
+### Individual monitoring rules
+
+Under **Automations → Configure monitoring**, select one check, choose the setting and duration, then press **Apply**. The first duration is 24 hours. Other choices are 7 days, 30 days or permanent. Each save replaces only that check for the selected entity ID. Rules are local to this installation, shared by administrators and reloaded after restart. Time away counts toward expiration. Temporary rules return to the integration defaults. Permanent rules follow the entity ID even if reused. Remove obsolete rules from **Exceptions**.
+
+- **Possible loop** can be ignored or given a threshold of 3–100 starts in 60 seconds. For a busy radio receiver, start with a temporary rule. A new threshold starts a fresh counting window.
+- **Possible conflict** accepts a 1–300 second window for the automation issuing the later command. Ignoring conflicts suppresses new findings involving this automation in either role.
+- **Execution error** suppression skips new error records for the automation in this module. Home Assistant logging continues.
+- **Inactivity** suppression hides the automation from inactivity totals and lists while observation time continues. It may appear as soon as the rule expires.
+- **Ignore similar findings** starts a rule for the displayed finding type and automation. For a conflict it applies to the second automation across all targets. It does not acknowledge the original finding. All rules retain starts and earlier observations. Integration-wide exclusions still take precedence and are managed separately in **Configure**.
 
 ### Review and clean up observations
+
+- **Grouped** combines repeated findings across the selected period before pagination. Groups separate automation, type, review status, threshold and conflict partners, target and direction. Execution errors are grouped by automation because messages are discarded. The latest time and details appear with a count and first occurrence. Overview totals count occurrences. **Review individually** switches the list to **Individual** so each record can be acknowledged separately.
 
 - Select an automation name in any view to open Home Assistant in a new tab. Both names in a conflict have their own links. Missing entities remain plain text. Links resolve the current entity ID, which may have been reused.
 - **View trace** opens the automation's trace history when a configuration ID is available. Match the timestamp including seconds to a retained trace. The monitor stores neither trace IDs nor trace contents. Older traces may have expired.
 - Choose **Acknowledge** in **Findings** to mark a row as reviewed for all administrators. Filter by **Open** or **Acknowledged**. **Reopen** reverses the mark. Counts include both states. Marks expire with their findings.
-- To clean up tests, open **Automations**, search for the specific entity, then choose **Clear history** and check the entity ID before confirming. Do this before removing test automations. This permanently deletes all dates for that entity in Automation Monitor, including shared conflicts with other automations. It resets the last start and inactivity counter. Other automations retain their own starts and errors. The aggregate starts sensor, Home Assistant logs and traces, security history and automation configuration are unaffected.
+- To clean up tests, open **Automations**, search for the specific entity, then choose **Clear history** and check the displayed name and entity ID. Type **DELETE** (**RADERA** in Swedish) to enable confirmation. Monitoring rules are retained. Do this before removing test automations. This permanently deletes all dates for that entity in Automation Monitor, including shared conflicts with other automations. It resets the last start and inactivity counter. Other automations retain their own starts and errors. The aggregate starts sensor, Home Assistant logs and traces, security history and automation configuration are unaffected.
 
 ### How to interpret findings
 

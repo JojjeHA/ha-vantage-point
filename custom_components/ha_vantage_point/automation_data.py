@@ -12,7 +12,7 @@ DB_NAME = "ha_vantage_point_automations.db"
 DAY = 86400
 LIMIT = 100000
 QUEUE = 4096
-VIEWS = ("activity", "inventory", "findings", "inactivity")
+VIEWS = ("activity", "inventory", "findings", "inactivity", "exceptions")
 TYPES = ("all", "error", "burst", "conflict")
 ID = re.compile(r"automation\.[a-z0-9_]{1,250}")
 TARGET = re.compile(
@@ -72,6 +72,13 @@ class Activity:
         self.targets = OrderedDict()
         self.recent = OrderedDict()
         self.resets = set()
+        self.rules = {}
+
+    def setting_for(self, entity, feature, ts, default):
+        rule = self.rules.get((entity, feature))
+        if rule and (rule[1] is None or rule[1] > ts):
+            return rule[0]
+        return default
 
     def add(self, ts, entity, kind, other=None, target=None, detail=None):
         if len(self.pending) == QUEUE:
@@ -96,14 +103,19 @@ class Activity:
         self.resets.add(entity)
         if context:
             bounded(self.contexts, context, (entity, ts))
-        times, last = self.recent.get(entity, (deque(maxlen=self.threshold), None))
+        threshold = self.setting_for(entity, "burst", ts, self.threshold)
+        if not threshold:
+            return
+        times, last = self.recent.get(entity, (deque(maxlen=threshold), None))
+        if times.maxlen != threshold:
+            times, last = deque(maxlen=threshold), None
         times.append(ts)
         if (
-            len(times) == self.threshold
+            len(times) == threshold
             and ts - times[0] <= 60
             and (last is None or ts - last >= 60)
         ):
-            self.add(ts, entity, "burst", detail=str(self.threshold))
+            self.add(ts, entity, "burst", detail=str(threshold))
             last = ts
         bounded(self.recent, entity, (times, last))
 
@@ -129,7 +141,12 @@ class Activity:
                 if (
                     owner != entity
                     and OPPOSITE[prior] == action
-                    and 0 <= ts - stamp <= self.window
+                    and self.setting_for(entity, "conflict", ts, self.window) > 0
+                    and self.setting_for(owner, "conflict", stamp, self.window) > 0
+                    and self.setting_for(owner, "conflict", ts, self.window) > 0
+                    and 0
+                    <= ts - stamp
+                    <= self.setting_for(entity, "conflict", ts, self.window)
                 ):
                     self.add(
                         ts,
@@ -166,6 +183,10 @@ class AutomationHistory:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS limits(id INTEGER PRIMARY KEY, trimmed REAL)"
             )
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS rules(entity TEXT, feature TEXT, value INTEGER, expires REAL, PRIMARY KEY(entity,feature))"""
+            )
+            db.execute("DELETE FROM rules WHERE expires<=?", (now,))
             db.execute("CREATE TABLE IF NOT EXISTS acknowledged(id TEXT PRIMARY KEY)")
             db.execute("""CREATE TRIGGER IF NOT EXISTS drop_ack AFTER DELETE ON activity
                 BEGIN DELETE FROM acknowledged WHERE id=OLD.id; END""")
@@ -203,8 +224,43 @@ class AutomationHistory:
                     (key, value, last.get(key), now),
                 )
             db.execute("DELETE FROM coverage WHERE touched<?", (now - 90 * DAY,))
+            active = {
+                (k, f): (v, e) for k, f, v, e in db.execute("SELECT * FROM rules")
+            }
         self.previous = now
         self.previous_enabled = enabled
+        return active
+
+    def change_rule(self, entity, feature, value, duration, now):
+        bounds = {
+            "burst": (3, 100),
+            "conflict": (1, 300),
+            "error": (0, 0),
+            "inactivity": (0, 0),
+        }
+        if (
+            not ID.fullmatch(entity)
+            or feature not in bounds
+            or duration not in (0, 1, 7, 30)
+        ):
+            raise ValueError("Invalid rule")
+        low, high = bounds[feature]
+        if type(value) is not int or (
+            value not in (-1, 0) and not low <= value <= high
+        ):
+            raise ValueError("Invalid limit")
+        expires = now + duration * DAY if duration else None
+        with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
+            if value == -1:
+                db.execute(
+                    "DELETE FROM rules WHERE entity=? AND feature=?", (entity, feature)
+                )
+            else:
+                db.execute(
+                    "INSERT OR REPLACE INTO rules VALUES(?,?,?,?)",
+                    (entity, feature, value, expires),
+                )
+        return value, expires
 
     def manage(self, action, key):
         """Called only under the monitor lock after a successful flush."""
@@ -244,6 +300,14 @@ class AutomationHistory:
         with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
             db.row_factory = sqlite3.Row
             db.execute("BEGIN")
+            rules = {}
+            for key, feature, value, end in db.execute(
+                "SELECT * FROM rules WHERE expires IS NULL OR expires>? ORDER BY entity,feature",
+                (now,),
+            ):
+                rules.setdefault(key, {})[feature] = dict(
+                    value=value, expires=utc(end) if end else None
+                )
             coverage = {r["entity"]: r for r in db.execute("SELECT * FROM coverage")}
             counts = {
                 r["entity"]: r
@@ -273,6 +337,7 @@ class AutomationHistory:
                         name=name,
                         state=state,
                         observed=observed,
+                        idle_enabled="inactivity" not in rules.get(key, {}),
                         last=utc(c["last_start"]) if c else None,
                         **{
                             k: stats[k] if stats else 0
@@ -287,11 +352,21 @@ class AutomationHistory:
             summary.update(
                 total=len(items),
                 enabled=sum(r["state"] == "on" for r in items),
-                idle30=sum(r["observed"] >= 30 for r in items),
-                idle90=sum(r["observed"] >= 90 for r in items),
+                idle30=sum(r["idle_enabled"] and r["observed"] >= 30 for r in items),
+                idle90=sum(r["idle_enabled"] and r["observed"] >= 90 for r in items),
             )
             page = query.get("page", 0)
-            if view == "findings":
+            if view == "exceptions":
+                items = [
+                    dict(entity=k, name=inventory.get(k, (k,))[0], feature=f, **rule)
+                    for k, features in rules.items()
+                    for f, rule in features.items()
+                    if term in (k + " " + inventory.get(k, ("",))[0]).casefold()
+                ]
+                total = len(items)
+                page = min(page, max(0, (total - 1) // 25))
+                items = items[page * 25 : page * 25 + 25]
+            elif view == "findings":
                 clauses = ["ts BETWEEN ? AND ?", "kind!='start'"]
                 params = [start, now]
                 status = query.get("review", "all")
@@ -318,18 +393,35 @@ class AutomationHistory:
                         "(matches(entity) OR matches(other) OR matches(target))"
                     )
                 where = " AND ".join(clauses)
+                base = (
+                    "SELECT *,rowid AS seq,id IN (SELECT id FROM acknowledged) AS handled FROM activity WHERE "
+                    + where
+                )
+                if query.get("grouped", False):
+                    # Group before pagination. Keep opposite directions and review states separate.
+                    base = (
+                        """WITH matched AS ("""
+                        + base
+                        + """), ranked AS (
+                        SELECT *,count(*) OVER grp AS occurrences,min(ts) OVER grp AS first_ts,
+                        row_number() OVER (grp ORDER BY ts DESC,seq DESC) AS position
+                        FROM matched WINDOW grp AS (PARTITION BY entity,kind,other,target,handled,
+                        CASE WHEN kind='conflict' THEN substr(detail,1,instr(detail,'·')-1) ELSE detail END)
+                    ) SELECT * FROM ranked WHERE position=1"""
+                    )
                 total = db.execute(
-                    "SELECT count(*) FROM activity WHERE " + where, params
+                    "SELECT count(*) FROM (" + base + ")", params
                 ).fetchone()[0]
                 page = min(page, max(0, (total - 1) // 25))
                 items = []
                 for row in db.execute(
-                    "SELECT *, id IN (SELECT id FROM acknowledged) AS handled FROM activity WHERE "
-                    + where
-                    + " ORDER BY ts DESC,rowid DESC LIMIT 25 OFFSET ?",
+                    base + " ORDER BY ts DESC,seq DESC LIMIT 25 OFFSET ?",
                     [*params, page * 25],
                 ):
                     r = dict(row)
+                    r.pop("seq")
+                    r.pop("position", None)
+                    r["first"] = utc(r.pop("first_ts", r["ts"]))
                     r["time"] = utc(r.pop("ts"))
                     for key in ("entity", "other"):
                         r[key + "_name"] = inventory.get(r[key], (r[key],))[0]
@@ -341,7 +433,11 @@ class AutomationHistory:
                     if term in (r["name"] + " " + r["entity"]).casefold()
                 ]
                 if view == "inactivity":
-                    items = [r for r in items if r["observed"] >= query.get("idle", 30)]
+                    items = [
+                        r
+                        for r in items
+                        if r["idle_enabled"] and r["observed"] >= query.get("idle", 30)
+                    ]
                 if view == "activity":
                     items = [r for r in items if r["starts"]]
                 order = (
@@ -363,6 +459,12 @@ class AutomationHistory:
                 )
         return dict(
             view=view,
+            rules={
+                key: rules[key]
+                for r in items
+                for key in (r["entity"], r.get("other"))
+                if key in rules
+            },
             generated_at=utc(now),
             summary=summary,
             items=items,

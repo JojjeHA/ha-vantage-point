@@ -983,3 +983,74 @@ def test_review_existing_history_and_expiry(tmp_path):
     assert result["summary"]["starts"] == result["summary"]["errors"] == 1
     history.write([], {key}, set(), now + 91 * 86400)
     assert history.manage("reopen", "before") == 0
+
+
+def test_meshcore_rules_and_grouping(tmp_path):
+    mod = _automation_data()
+    history = mod.AutomationHistory(tmp_path / "rules.db")
+    now = 10000000
+    key = "automation.meshcore"
+    other = "automation.other"
+    inventory = {key: ("MeshCore", "on"), other: ("Other", "on")}
+    history.write([], set(inventory), set(), now)
+    history.change_rule(key, "burst", 0, 7, now)
+    history.change_rule(key, "conflict", 2, 0, now)
+    history.change_rule(key, "inactivity", 0, 30, now)
+    a = mod.Activity({})
+    a.rules = history.write([], set(inventory), set(), now)
+    for i in range(12):
+        a.start(key, str(i), now + i)
+    assert len(a.pending) == 12
+    a.add(now + 5, key, "error")
+    a.add(now + 9, key, "error")
+    a.start(other, "b", now + 12)
+    a.command("b", "light", "turn_on", "light.hall", now + 13)
+    a.command("1", "light", "turn_off", "light.hall", now + 16)
+    assert len(a.pending) == 15
+    a.command("b", "light", "turn_on", "light.hall", now + 17)
+    assert a.pending[-1][3] == "conflict"
+    history.write(list(a.pending), set(inventory), set(), now + 20)
+    q = {"days": 1, "view": "findings", "grouped": True}
+    result = history.report(inventory, q, now + 20)
+    assert result["total"] == 2
+    assert result["summary"]["starts"] == 13
+    assert result["summary"]["errors"] == 2
+    row = result["items"][1]
+    assert row["occurrences"] == 2 and row["time"] == mod.utc(now + 9)
+    assert row["first"] == mod.utc(now + 5)
+    history.manage("ack", row["id"])
+    assert history.report(inventory, q, now + 20)["total"] == 3
+    assert (
+        history.report(inventory, {**q, "view": "exceptions"}, now + 20)["total"] == 3
+    )
+    end = now + 7 * mod.DAY
+    for i in range(10):
+        a.start(key, "c", end + i)
+    assert a.pending[-1][3] == "burst"
+    restored = mod.AutomationHistory(history.path)
+    assert len(restored.write([], set(inventory), set(), end)) == 2
+    restored.change_rule(key, "conflict", -1, 0, end)
+    assert not restored.write([], set(inventory), set(), now + 30 * mod.DAY)
+    for feature, value, duration in [
+        ("burst", 2, 1),
+        ("bad", 0, 0),
+        ("error", 3, 7),
+        ("conflict", 0, 2),
+    ]:
+        with pytest.raises(ValueError):
+            history.change_rule(key, feature, value, duration, now)
+
+
+def test_custom_burst_and_selective_conflict():
+    mod = _automation_data()
+    a = mod.Activity({})
+    key = "automation.demo"
+    a.rules = {(key, "burst"): (3, None), (key, "conflict"): (0, None)}
+    for ts in range(3):
+        a.start(key, "test", ts)
+    assert a.pending[-1][3] == "burst"
+    a.start("automation.b", "b", 3)
+    a.command("test", "switch", "turn_on", "switch.a", 4)
+    a.command("b", "switch", "turn_off", "switch.a", 5)
+    a.command("test", "switch", "turn_on", "switch.a", 6)
+    assert not any(row[3] == "conflict" for row in a.pending)

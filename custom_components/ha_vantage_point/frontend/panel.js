@@ -2,9 +2,16 @@
 const COMMAND = "ha_vantage_point/security_dashboard";
 const ASSETS = new URL(".", import.meta.url);
 const TABS = ["overview", "events", "sources", "alerts"];
-const AUTO_TABS=["activity","inventory","findings","inactivity"];
+const AUTO_TABS=["activity","inventory","findings","inactivity","exceptions"];
 const TEXT = {
   en: {
+    exceptions:"Exceptions",exceptionsHelp:"Active rules by automation. Restore a rule to resume the default. Full exclusions are managed in integration settings.",
+    configureRule:"Configure monitoring", ignore:"Ignore similar findings", restoreRule:"Restore default",applyRule:"Apply",cancelRule:"Cancel",
+    ruleType:"Check",ruleMode:"Setting",durationRule:"Duration from now",period1:"24 hours",period7:"7 days",period30:"30 days",forever:"Permanent",
+    limit:"Custom threshold",mute:"Ignore this check",mutedRule:"Ignored",defaultRule:"Default",burstLimit:"Starts in 60 seconds",conflictLimit:"Conflict window in seconds",
+    ruleNote:"Applies to this check for this automation only. Starts and existing findings remain. Saving replaces the current rule for this check.",
+    conflictNote:"Ignoring conflicts covers either role. A custom window applies when this automation sends the second command.",
+    typeWord:"To confirm, type",deleteWord:"DELETE",expiresRule:"Expires",groupMode:"Show",grouped:"Grouped",individual:"Individual",firstSeenRule:"First",reviewEach:"Review individually",
     historyAction:"History", review:"Review", open:"Open", handled:"Acknowledged", ack:"Acknowledge", reopen:"Reopen",
     trace:"View trace", clear:"Clear history", failedReview:"Could not update history. Refresh and check the result.",
     clearConfirm:"Permanently clear all Automation Monitor history for this entity across all dates? This also removes shared conflicts and resets inactivity tracking. The automation and Home Assistant traces stay intact. This cannot be undone.",
@@ -95,6 +102,13 @@ const TEXT = {
     dataNote: "Recorded observations only. Gaps in monitoring may affect counts.", scoreNote: "Provider score, not a probability of intrusion.",
   },
   sv: {
+    exceptions:"Undantag",exceptionsHelp:"Aktiva regler per automation. Återställ en regel för att använda standardvärdet igen. Helt undantagna automationer hanteras i integrationsinställningarna.",
+    configureRule:"Anpassa övervakning",ignore:"Ignorera liknande avvikelser",restoreRule:"Återställ standard",applyRule:"Tillämpa",cancelRule:"Avbryt",
+    ruleType:"Kontroll",ruleMode:"Inställning",durationRule:"Giltighet från nu",period1:"24 timmar",period7:"7 dagar",period30:"30 dagar",forever:"Permanent",
+    limit:"Eget gränsvärde",mute:"Ignorera denna kontroll",mutedRule:"Ignorerad",defaultRule:"Standard",burstLimit:"Starter på 60 sekunder",conflictLimit:"Tidsfönster för konflikt i sekunder",
+    ruleNote:"Gäller bara vald kontroll för denna automation. Starter och tidigare avvikelser finns kvar. Den nya regeln ersätter befintlig regel för denna kontroll.",
+    conflictNote:"Ett undantag gäller båda rollerna. Ett eget tidsfönster används när automationen ger det andra kommandot.",
+    typeWord:"Bekräfta genom att skriva",deleteWord:"RADERA",expiresRule:"Gäller till",groupMode:"Visa",grouped:"Grupperade",individual:"Enskilda",firstSeenRule:"Första",reviewEach:"Granska enskilt",
     historyAction:"Historik", review:"Hantering", open:"Öppna", handled:"Kvitterad", ack:"Kvittera", reopen:"Öppna igen",
     trace:"Visa spårning", clear:"Rensa historik", failedReview:"Kunde inte uppdatera historiken. Uppdatera sidan och kontrollera resultatet.",
     clearConfirm:"Rensa all historik för denna entitet i Automation Monitor för alla datum? Även gemensamma konflikter tas bort och inaktivitetstiden nollställs. Automationen och Home Assistants spårningar finns kvar. Åtgärden går inte att ångra.",
@@ -190,7 +204,7 @@ const esc = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"
 const number = v => typeof v === "number" && Number.isFinite(v) ? v : null;
 const safeClass = v => ["normal","low","medium","high","critical","active","inactive","ready","checking","disabled","unavailable","storage_error","auth_error","delivery_error","local_limit","provider_limit","quiet_hours","cooldown","dispatching","dispatched","partial","failed","reserved","fresh","stale","external","local","unknown","not_checked","not_eligible"].includes(v) ? v : "unknown";
 const icon = name => `<ha-icon icon="mdi:${esc(name)}" aria-hidden="true"></ha-icon>`;
-const tabIcon = {activity:"chart-bar",inventory:"robot-outline",findings:"alert-circle-outline",inactivity:"timer-outline",overview:"view-dashboard-outline",events:"format-list-bulleted",sources:"ip-network-outline",alerts:"bell-outline"};
+const tabIcon = {exceptions:"tune-variant",activity:"chart-bar",inventory:"robot-outline",findings:"alert-circle-outline",inactivity:"timer-outline",overview:"view-dashboard-outline",events:"format-list-bulleted",sources:"ip-network-outline",alerts:"bell-outline"};
 
 class VantagePointPanel extends HTMLElement {
   constructor() {
@@ -200,6 +214,10 @@ class VantagePointPanel extends HTMLElement {
     root.addEventListener("click", event => this._click(event));
     root.addEventListener("change", event => this._change(event));
     root.addEventListener("input", event => {
+      if(event.target.id==="clear-word"){
+        this.shadowRoot.querySelector(".danger-delete").disabled=event.target.value!==this.t("deleteWord");
+        return;
+      }
       if (event.target.id !== "search") return;
       this._query = event.target.value.slice(0, 128);
       this._page = 0;
@@ -208,7 +226,7 @@ class VantagePointPanel extends HTMLElement {
       clearTimeout(this._debounce);
       this._debounce = setTimeout(() => this._load(), 300);
     });
-    this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="all";
+    this._grouping="grouped";this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="all";
     this._tab="overview"; this._days=7; this._page=0; this._query=""; this._scope="all";
     this._kind="all"; this._sort="failures"; this._severity="all";
     this._request=0; this._profileRequest=0; this._loading=false; this._data=null; this._lang="en";
@@ -262,7 +280,7 @@ class VantagePointPanel extends HTMLElement {
     const select=(id,label,keys,selected)=>`<label><span>${t(label)}</span><select id="${id}">${keys.map(k=>this._option(k,this.t(k==="error"?"executionError":k),selected)).join("")}</select></label>`;
     let field="";
     if(this._tab==="inventory")field=select("order","sort",["starts","errors","bursts","conflicts","name"],this._order);
-    if(this._tab==="findings")field=select("finding","event",["all","error","burst","conflict"],this._finding)+select("review","review",["all","open","handled"],this._review);
+    if(this._tab==="findings")field=select("finding","event",["all","error","burst","conflict"],this._finding)+select("review","review",["all","open","handled"],this._review)+select("grouping","groupMode",["grouped","individual"],this._grouping);
     if(this._tab==="inactivity")field=select("idle","minimumIdle",["30","90"],String(this._idle));
     return `<div class="filters"><label class="search">${icon("magnify")}<input id="search" type="search" maxlength="128" value="${esc(this._query)}" placeholder="${t("autoSearch")}" aria-label="${t("autoSearch")}"></label>${field}</div>`;
   }
@@ -283,22 +301,28 @@ class VantagePointPanel extends HTMLElement {
       return label+`<small class="block mono muted">${esc(key)}</small>`;
     };
     const wrap=(keys,body)=>`<div class="table-scroll"><table class="auto-table">${head(keys)}<tbody>${body}</tbody></table></div>`;
+    const control=(r,action,label,feature="burst")=>`<button class="text-button rule-control" data-action="${action}" data-feature="${esc(feature)}" data-key="${esc(r.entity)}">${t(label)}</button>`;
+    if(view==="exceptions")return wrap(["automation","ruleType","ruleMode","expiresRule","review"],rows.map(r=>
+      `<tr><td>${identity(r.name,r.entity)}</td><td>${t(r.feature==="error"?"executionError":r.feature)}</td><td>${esc(this._ruleLabel(r.feature,r.value))}</td><td>${r.expires?esc(this.date(r.expires)):t("forever")}</td><td>${control(r,"configure","configureRule",r.feature)}${control(r,"restore-rule","restoreRule",r.feature)}</td></tr>`).join(""));
     if(view==="findings")return wrap(["date","event","automation","evidence","review"],rows.map(r=>{
       const href=r.kind==="error"?route(r.entity,true):"";
       const trace=href?`<div><a class="trace-link" href="${esc(href)}" target="_blank" rel="noopener">${t("trace")} ${icon("open-in-new")}</a></div>`:"";
       const op=r.handled?"reopen":"ack";
-      const review=`<td class="review-cell">${r.handled?this._pill("active",this.t("handled")):""}<button class="text-button" data-action="${op}" data-key="${esc(r.id)}">${t(op)}</button></td>`;
+      const many=r.occurrences>1;
+      const manage=many?`<button class="text-button" data-action="individual">${t("reviewEach")}</button>`:`<button class="text-button" data-action="${op}" data-key="${esc(r.id)}">${t(op)}</button>`;
+      const review=`<td class="review-cell">${r.handled?this._pill("active",this.t("handled")):""}${manage}${control(r,"ignore","ignore",r.kind)}${control(r,"configure","configureRule",r.kind)}</td>`;
+      const count=many?`<small class="block muted">${t("firstSeenRule")} · ${esc(this.date(r.first))}</small><strong class="repeat-count">× ${n(r.occurrences)}</strong>`:"";
       const conflict=r.kind==="conflict";
       const what=conflict?`${identity(r.other_name,r.other)}<span class="block">↓</span>`:"";
       const detail=conflict?`<strong class="mono">${esc(r.target)}</strong><small class="block">${esc(r.detail)}</small>`:r.kind==="burst"?`${esc(r.detail)} ${t("perMinute")}`:t("errorHint");
-      return `<tr><td class="nowrap">${esc(this.date(r.time))}</td><td>${this._pill(r.kind==="error"?"high":"medium",this.t(r.kind==="error"?"executionError":r.kind))}</td><td>${what}${identity(r.entity_name,r.entity)}</td><td>${detail}${trace}</td>${review}</tr>`;
+      return `<tr><td class="nowrap">${esc(this.date(r.time))}${count}</td><td>${this._pill(r.kind==="error"?"high":"medium",this.t(r.kind==="error"?"executionError":r.kind))}</td><td>${what}${identity(r.entity_name,r.entity)}</td><td>${detail}${trace}</td>${review}</tr>`;
     }).join(""));
     const idle=view==="inactivity", canClear=view==="inventory";
     return wrap(idle?["automation","observedDays","lastStart"]:["automation","state","starts","errors","bursts","conflicts","lastStart",...(canClear?["historyAction"]:[])],rows.map(r=>{
       const fields=idle?`<td class="numeric">${n(r.observed)}</td>`:`<td>${this._pill(r.state==="on"?"active":"unknown",this.t(r.state))}</td>
       ${["starts","errors","bursts","conflicts"].map(k=>`<td class="numeric ${r[k]&&k!=="starts"?"flagged":""}">${n(r[k])}</td>`).join("")}`;
       const clear=canClear?`<td><button class="text-button clear-history" data-action="clear" data-key="${esc(r.entity)}">${t("clear")}</button></td>`:"";
-      return `<tr><td>${identity(r.name,r.entity)}</td>${fields}<td class="nowrap">${esc(this.date(r.last))}</td>${clear}</tr>`;
+      return `<tr><td>${identity(r.name,r.entity)}${canClear||idle?control(r,"configure","configureRule",idle?"inactivity":"burst"):""}</td>${fields}<td class="nowrap">${esc(this.date(r.last))}</td>${clear}</tr>`;
     }).join(""));
   }
   _automation(d){
@@ -306,7 +330,7 @@ class VantagePointPanel extends HTMLElement {
     const hint=`<p class="footnote">${t("autoNote")} · ${t("excluded")}: ${n(d.excluded)}</p>`;
     const warning=d.trimmed||d.dropped?`<div class="monitor-warning">${t("autoGap")} ${t("dropped")}: ${n(d.dropped)}</div>`:"";
     if(d.view!=="activity"){
-      const help=d.view==="inactivity"?"idleHelp":d.view==="findings"?"findingHelp":"inventoryHelp";
+      const help=d.view==="exceptions"?"exceptionsHelp":d.view==="inactivity"?"idleHelp":d.view==="findings"?"findingHelp":"inventoryHelp";
       return warning+`<section class="card table-card"><div class="section-heading"><div><h2>${t(d.view)}</h2><p>${t(help)}</p></div></div>${this._autoTable(d.items,d.view)}${this._pagination(d)}</section>`+hint;
     }
     const cells=[["starts","play-circle-outline","inventory"],["errors","alert-circle-outline","findings"],["bursts","repeat","findings"],["conflicts","swap-horizontal","findings"]];
@@ -321,7 +345,7 @@ class VantagePointPanel extends HTMLElement {
     if(this._dialog()?.open)this._closeProfile();
     const t=k=>this.t(this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     this.shadowRoot.innerHTML=`
-      <link rel="stylesheet" href="${esc(new URL("panel.css?v=automation3",ASSETS).href)}">
+      <link rel="stylesheet" href="${esc(new URL("panel.css?v=automation4",ASSETS).href)}">
       <div class="shell">
         <header class="topbar"><div class="brand"><ha-menu-button></ha-menu-button><img class="brand-icon" src="${esc(new URL("icon.png",ASSETS).href)}" alt="">
           <div><div class="brand-name">HA Vantage Point</div><div class="brand-sub">${esc(t("module"))}</div></div></div>
@@ -330,7 +354,7 @@ class VantagePointPanel extends HTMLElement {
         <main class="main">
           <nav class="modules" aria-label="${esc(t("modules"))}">${[["security","module","shield-outline"],["auto","autoTitle","robot-outline"]].map(([key,title,i])=>`<button data-module="${key}" aria-pressed="${this._auto===(key==="auto")}">${icon(i)}${esc(this.t(title))}</button>`).join("")}</nav>
           <div class="heading"><div><h1>${esc(t("module"))}</h1><p>${esc(t("subtitle"))}</p></div>
-            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days" ${this._tab==="inactivity"?"hidden":""}>${[1,7,30,90].map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
+            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days" ${["inactivity","exceptions"].includes(this._tab)?"hidden":""}>${[1,7,30,90].map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
           <nav class="tabs" aria-label="${esc(t("module"))}">${(this._auto?AUTO_TABS:TABS).map(k=>`<button data-tab="${k}" class="tab ${k===this._tab?"selected":""}" aria-pressed="${k===this._tab}">${icon(tabIcon[k])}<span>${esc(t(k))}</span></button>`).join("")}</nav>
           <div id="filters"></div><div id="message" aria-live="polite"></div><div id="content" aria-busy="false"></div>
         </main>
@@ -375,18 +399,63 @@ class VantagePointPanel extends HTMLElement {
       button.disabled = false;
     }
   }
+  _ruleLabel(feature,value){
+    if(value===0)return this.t("mutedRule");
+    if(feature==="burst")return value+" "+this.t("perMinute");
+    return value+" s";
+  }
+  _ruleEditor(key,feature,ignore=false){
+    const t=k=>esc(this.t(k)), rules=this._data?.rules?.[key]||{},rule=rules[feature];
+    const limits=feature==="burst"?[3,100,this._data?.threshold??10]:feature==="conflict"?[1,300,this._data?.window??30]:null;
+    const mode=ignore||rule?.value===0||!limits?"mute":"limit";
+    const choices=(keys,current)=>keys.map(k=>this._option(k,this.t(k==="error"?"executionError":k),current)).join("");
+    return `<div class="rule-form">
+      <label>${t("ruleType")}<select id="rule-feature" ${ignore?"disabled":""}>${choices(["burst","conflict","error","inactivity"],feature)}</select></label>
+      <p class="muted">${rule?esc(this._ruleLabel(feature,rule.value))+" · "+esc(rule.expires?this.date(rule.expires):this.t("forever")):t("defaultRule")+(limits?" · "+esc(this._ruleLabel(feature,limits[2])):"")}</p>
+      <label>${t("ruleMode")}<select id="rule-mode" ${ignore?"disabled":""}>${choices(limits&&!ignore?["limit","mute"]:["mute"],mode)}</select></label>
+      ${limits?`<label id="limit-wrap" ${mode==="mute"?"hidden":""}>${t(feature==="burst"?"burstLimit":"conflictLimit")} (${limits[0]}–${limits[1]})<input type="number" id="rule-limit" min="${limits[0]}" max="${limits[1]}" required value="${rule?.value||limits[2]}"></label>`:""}
+      <label>${t("durationRule")}<select id="rule-duration">${[1,7,30,0].map(d=>this._option(String(d),this.t(d?"period"+d:"forever"),"1")).join("")}</select></label>
+      <p class="muted">${t("ruleNote")} ${feature==="conflict"?t("conflictNote"):""}</p>
+      <div class="rule-actions">${rule?`<button class="text-button" data-action="restore-rule" data-key="${esc(key)}" data-feature="${feature}">${t("restoreRule")}</button>`:""}
+      <button class="text-button" data-action="close">${t("cancelRule")}</button><button class="button apply-rule" data-action="save-rule" data-key="${esc(key)}">${t("applyRule")}</button></div></div>`;
+  }
+  _openRule({key,action,feature="burst"}){
+    const dialog=this._dialog(),root=this.shadowRoot,t=k=>esc(this.t(k));
+    const row=this._data?.items?.find(r=>r.entity===key);
+    if(!row||!this._auto||!this._hass?.user?.is_admin)return;
+    const clear=action==="clear";
+    root.querySelector("#profile-title").textContent=row.name||row.entity_name||key;
+    root.querySelector(".dialog-header .small-label").textContent=this.t(clear?"clear":action==="ignore"?"ignore":"configureRule");
+    root.querySelector("#profile-content").innerHTML=`<div class="mono rule-key">${esc(key)}</div>`+(clear?
+      `<div class="rule-form"><p class="danger-note">${t("clearConfirm")}</p>
+      <label>${t("typeWord")} <strong>${t("deleteWord")}</strong><input id="clear-word" autocomplete="off" spellcheck="false"></label>
+      <div class="rule-actions"><button class="text-button" data-action="close">${t("cancelRule")}</button><button class="button danger-delete" disabled data-action="confirm-clear" data-key="${esc(key)}">${t("clear")}</button></div></div>`:
+      `<div id="rule-fields" data-key="${esc(key)}">${this._ruleEditor(key,feature,action==="ignore")}</div>`);
+    dialog.showModal();
+  }
   async _manage(button){
     if(!this._auto||!this._hass?.user?.is_admin||this._saving||button.disabled)return;
-    const {action,key}=button.dataset;
-    const request={type:"ha_vantage_point/automation_review",action,key};
-    if(action==="clear"){
-      if(this._tab!=="inventory"||!window.confirm(this.t("clearConfirm")+"\n\n"+key))return;
-      request.confirm=key;
-    }else if(this._tab!=="findings")return;
+    const {action,key,feature}=button.dataset,root=this.shadowRoot;
+    let request={type:"ha_vantage_point/automation_review",action,key};
+    if(action==="confirm-clear"){
+      if(this._tab!=="inventory"||!this._dialog().open||root.querySelector("#clear-word")?.value!==this.t("deleteWord"))return;
+      request.action="clear";request.confirm=key;
+    }else if(action==="save-rule"||action==="restore-rule"){
+      const restore=action==="restore-rule";
+      const field=restore?feature:root.querySelector("#rule-feature").value;
+      let value=restore?-1:0;
+      if(!restore&&root.querySelector("#rule-mode").value==="limit"){
+        const input=root.querySelector("#rule-limit");
+        if(!input.reportValidity())return;
+        value=Number(input.value);
+      }
+      request={type:"ha_vantage_point/automation_rule",entity:key,feature:field,value,duration:restore?0:Number(root.querySelector("#rule-duration").value)};
+    }else if(this._tab!=="findings"||!["ack","reopen"].includes(action))return;
     this._saving=true;
     button.disabled=true;
     try{
       await this._hass.callWS(request);
+      if(this._dialog()?.open)this._closeProfile();
       if(this._auto)await this._load();
     }catch{
       window.alert(this.t("failedReview"));
@@ -398,7 +467,9 @@ class VantagePointPanel extends HTMLElement {
   _click(e){
     const button=e.target.closest("button");if(!button)return;
     const tab=button.dataset.tab, action=button.dataset.action;
-    if(["ack","reopen","clear"].includes(action)){this._manage(button);return;}
+    if(["clear","configure","ignore"].includes(action))return this._openRule(button.dataset);
+    if(action==="individual"){this._grouping="individual";this._page=0;this._filters();this._load();return;}
+    if(["ack","reopen","confirm-clear","save-rule","restore-rule"].includes(action)){this._manage(button);return;}
     if(button.dataset.module){
       const mode=button.dataset.module==="auto";
       if(this._auto===mode)return;
@@ -420,11 +491,22 @@ class VantagePointPanel extends HTMLElement {
   }
   _selectTab(tab,finding){if(this._tab===tab)return;
     this._review="all";this._finding=["error","burst","conflict"].includes(finding)?finding:"all";
-    if(this._auto){this.shadowRoot.querySelector("#days").hidden=tab==="inactivity";this._order="starts";}clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query="";this._scope="all";this._kind="all";this._severity="all";
+    if(this._auto){this.shadowRoot.querySelector("#days").hidden=["inactivity","exceptions"].includes(tab);this._order="starts";}clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query="";this._scope="all";this._kind="all";this._severity="all";
     for(const b of this.shadowRoot.querySelectorAll("[data-tab]")){b.classList.toggle("selected",b.dataset.tab===tab);b.setAttribute("aria-pressed",String(b.dataset.tab===tab));}
     this._filters();this._data=null;this._content().replaceChildren();this._load();
   }
-  _change(e){const id=e.target.id;if(!["days","scope","kind","sort","severity","order","finding","review","idle"].includes(id))return;clearTimeout(this._debounce);this["_"+id]=(["days","idle"].includes(id))?Number(e.target.value):e.target.value;this._page=0;this._load();}
+  _change(e){const id=e.target.id;
+    if(id==="rule-feature"){
+      const holder=this.shadowRoot.querySelector("#rule-fields");
+      holder.innerHTML=this._ruleEditor(holder.dataset.key,e.target.value);
+      return;
+    }
+    if(id==="rule-mode"){
+      const wrap=this.shadowRoot.querySelector("#limit-wrap");
+      if(wrap)wrap.hidden=e.target.value!=="limit";
+      return;
+    }
+    if(!["grouping","days","scope","kind","sort","severity","order","finding","review","idle"].includes(id))return;clearTimeout(this._debounce);this["_"+id]=(["days","idle"].includes(id))?Number(e.target.value):e.target.value;this._page=0;this._load();}
   async _load(background=false){
     if(!this.isConnected||!this._built)return;
     const content=this._content(),message=this.shadowRoot.querySelector("#message"),token=++this._request;
@@ -432,7 +514,7 @@ class VantagePointPanel extends HTMLElement {
     this._loading=true;content.setAttribute("aria-busy","true");
     if(!background)message.innerHTML=`<div class="loading">${esc(this.t(this._auto?"autoLoading":"loading"))}</div>`;
     try{
-      const data=await this._hass.callWS(this._auto?{type:"ha_vantage_point/automation_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
+      const data=await this._hass.callWS(this._auto?{type:"ha_vantage_point/automation_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,grouped:this._grouping==="grouped",idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
       if(token!==this._request||!this.isConnected)return;
       this._data=data;this._page=data.page??this._page;this._render(data);
       message.replaceChildren();

@@ -91,6 +91,7 @@ async def websocket_test_notification(hass, connection, msg):
         vol.Optional("view", default="activity"): vol.In(AUTO_VIEWS),
         vol.Optional("days", default=7): vol.In((1, 7, 30, 90)),
         vol.Optional("kind", default="all"): vol.In(AUTO_TYPES),
+        vol.Optional("grouped", default=False): bool,
         vol.Optional("review", default="all"): vol.In(("all", "open", "handled")),
         vol.Optional("order", default="starts"): vol.In(
             ("starts", "name", "errors", "bursts", "conflicts")
@@ -152,6 +153,42 @@ async def websocket_review(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/automation_rule",
+        vol.Required("entity"): vol.All(
+            str, vol.Match(r"^automation\.[a-z0-9_]{1,250}\Z")
+        ),
+        vol.Required("feature"): vol.In(("burst", "error", "conflict", "inactivity")),
+        vol.Required("value"): vol.All(int, vol.Range(min=-1, max=300)),
+        vol.Required("duration"): vol.All(int, vol.In((0, 1, 7, 30))),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_rule(hass, connection, msg):
+    runtime = hass.data.get(DOMAIN)
+    if runtime is None:
+        connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
+        return
+    try:
+        result = await runtime.automations.flush(
+            operation=(
+                "rule",
+                msg["entity"],
+                msg["feature"],
+                msg["value"],
+                msg["duration"],
+            )
+        )
+    except HomeAssistantError:
+        connection.send_error(
+            msg["id"], "invalid_rule", "Could not save monitoring exception"
+        )
+        return
+    connection.send_result(msg["id"], result)
+
+
 async def async_setup_dashboard(hass):
     """Expose only bundled static frontend assets; no data is served statically."""
     root = Path(__file__).parent
@@ -171,6 +208,7 @@ async def async_setup_dashboard(hass):
     websocket_api.async_register_command(hass, websocket_dashboard)
     websocket_api.async_register_command(hass, websocket_automations)
     websocket_api.async_register_command(hass, websocket_review)
+    websocket_api.async_register_command(hass, websocket_rule)
     websocket_api.async_register_command(hass, websocket_test_notification)
 
 
@@ -185,7 +223,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=automation3",
+                "module_url": f"{ASSET_PATH}/panel.js?v=automation4",
                 "embed_iframe": False,
                 "trust_external": False,
             }
