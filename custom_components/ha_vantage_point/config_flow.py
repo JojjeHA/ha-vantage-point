@@ -67,8 +67,51 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
                 "ip_intelligence",
                 "security_alerts",
                 "notification_sounds",
+                "automation_monitor",
                 "risk_thresholds",
             ],
+        )
+
+    async def async_step_automation_monitor(self, user_input=None):
+        opts = self.config_entry.options
+        if user_input is not None:
+            return self._save_alert_options(
+                {
+                    "automation_burst": int(user_input["automation_burst"]),
+                    "automation_conflict": int(user_input["automation_conflict"]),
+                    "automation_excluded": user_input.get("automation_excluded", []),
+                }
+            )
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    "automation_burst", default=opts.get("automation_burst", 10)
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=3, max=100, step=1, mode=NumberSelectorMode.BOX
+                    )
+                ),
+                vol.Required(
+                    "automation_conflict", default=opts.get("automation_conflict", 30)
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=1,
+                        max=300,
+                        step=1,
+                        unit_of_measurement="s",
+                        mode=NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional("automation_excluded"): EntitySelector(
+                    EntitySelectorConfig(domain="automation", multiple=True)
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="automation_monitor",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {"automation_excluded": opts.get("automation_excluded", [])}
+            ),
         )
 
     async def async_step_ip_intelligence(self, user_input=None):

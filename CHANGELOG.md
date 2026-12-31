@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add Automation Monitor with searchable activity, logged errors, possible loops and conflicting commands, inactivity, thresholds and exclusions. Store observations locally and restrict dashboard access to administrators.
+- Explain notification playback on receiving phones in setup, test confirmation and README. Add frontend refresh instructions.
+
 - Add editable iOS sound dropdowns, a separate Android channel form, and confirmed iOS sound previews before saving. Keep the existing dashboard test for saved settings.
 
 - Add configurable sounds by severity, Android channels, optional iOS critical volume and an admin-only test notification under Alerts. Preserve existing behavior by default and skip tests during quiet hours.

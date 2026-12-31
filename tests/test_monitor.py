@@ -814,3 +814,143 @@ def test_notification_platforms_and_validation():
         assert not build(
             {"sound_mode": "ios", "sound_critical": True, "sound_volume": volume}
         ).critical
+
+
+def _automation_data():
+    return import_module("vantage_test.automation_data")
+
+
+def test_automation_conflicts_and_bursts():
+    mod = _automation_data()
+    a = mod.Activity(
+        {
+            "automation_burst": 3,
+            "automation_conflict": 10,
+            "automation_excluded": ["automation.excluded"],
+        }
+    )
+    a.start("automation.excluded", "x", 1)
+    assert not a.pending
+    a.start("automation.a", "a", 2)
+    a.start("automation.a", "aa", 3)
+    a.start("automation.a", "aaa", 4)
+    a.start("automation.a", "aaaa", 5)
+    assert sum(r[3] == "burst" for r in a.pending) == 1
+    a.start("automation.b", "b", 6)
+    a.command("a", "light", "turn_on", "light.hall", 7)
+    a.command("manual", "light", "turn_off", "light.hall", 8)
+    a.command("a", "light", "turn_off", "light.hall", 9)
+    a.command("b", "light", "turn_off", "light.hall", 10)
+    a.command("a", "light", "turn_on", "light.hall", 21)
+    a.command("b", "light", "toggle", "light.hall", 22)
+    a.command("b", "light", "turn_off", ["light.hall"], 23)
+    conflicts = [r for r in a.pending if r[3] == "conflict"]
+    assert len(conflicts) == 1
+    assert conflicts[0][2:] == (
+        "automation.b",
+        "conflict",
+        "automation.a",
+        "light.hall",
+        "on → off · 2.0 s",
+    )
+    a.command("a", "light", "turn_on", "light.hall", 4000)
+    assert len(a.pending) == 7
+
+
+@pytest.mark.parametrize("days", [30, 90])
+def test_automation_inactivity_and_gaps(tmp_path, days):
+    from sqlite3 import connect
+
+    mod = _automation_data()
+    now = 1800000000
+    key = "automation.a"
+    inventory = {key: ("Garden", "on")}
+    db = mod.AutomationHistory(tmp_path / "auto.db")
+    query = {"view": "inactivity", "days": 1, "idle": days}
+    db.write([], {key}, set(), now)
+    assert db.report(inventory, query, now)["total"] == 0
+    with connect(db.path) as conn:
+        conn.execute("UPDATE coverage SET seconds=?", (days * 86400 - 60,))
+    db.write([], {key}, set(), now + 86400)
+    assert db.report(inventory, query, now + 86400)["total"] == 0
+    db.write([], {key}, set(), now + 86460)
+    assert db.report(inventory, query, now + 86460)["total"] == 1
+    db = mod.AutomationHistory(db.path)
+    db.write([], {key}, set(), now + 90000)
+    assert db.report(inventory, query, now + 90000)["items"][0]["observed"] == days
+    assert db.report({key: ("Garden", "off")}, query, now + 90000)["total"] == 0
+    db.write([], {key}, {key}, now + 90060)
+    assert db.report(inventory, query, now + 90060)["total"] == 0
+    with connect(db.path) as conn:
+        conn.execute("UPDATE coverage SET seconds=?", (days * 86400,))
+    db.write(
+        [("start", now + 90120, key, "start", None, None, None)],
+        {key},
+        set(),
+        now + 90120,
+    )
+    assert db.report(inventory, query, now + 90120)["total"] == 0
+    db.remove()
+    assert not db.path.exists()
+
+
+def test_automation_query_and_retention(tmp_path, monkeypatch):
+    mod = _automation_data()
+    db = mod.AutomationHistory(tmp_path / "activity.db")
+    now = 1800000000
+    keys = {f"automation.a{i}": (f"Åska {i}", "on") for i in range(32)}
+    rows = [
+        (str(i), now - i, key, "start", None, None, None) for i, key in enumerate(keys)
+    ]
+    rows.extend(
+        [
+            ("old", now - 91 * 86400, "automation.a1", "error", None, None, None),
+            ("new", now - 20, "automation.a1", "error", None, None, None),
+        ]
+    )
+    db.write(rows, set(keys), set(), now)
+    db.write(rows, set(keys), set(), now)
+    result = db.report(keys, {"view": "inventory", "days": 7, "page": 1}, now)
+    assert len(result["items"]) == 7 and result["total"] == 32
+    assert result["summary"]["starts"] == 32 and result["summary"]["errors"] == 1
+    assert sum(b["starts"] for b in result["trend"]["buckets"]) == 32
+    assert (
+        db.report(keys, {"view": "findings", "days": 90, "search": "åSKA 1"}, now)[
+            "total"
+        ]
+        == 1
+    )
+    assert (
+        db.report(keys, {"view": "findings", "days": 7, "search": "%' OR 1=1"}, now)[
+            "total"
+        ]
+        == 0
+    )
+    monkeypatch.setattr(mod, "LIMIT", 5)
+    db.write([], set(keys), set(), now)
+    result = db.report(keys, {"view": "activity", "days": 1}, now)
+    assert result["trimmed"] and result["summary"]["starts"] == 5
+
+
+def test_automation_error_privacy():
+    monitor = Monitor()
+    for msg, args in [
+        ("Error while executing automation %s: %s", ("automation.a", "PRIVATE")),
+        ("While executing automation %s", ("automation.b",)),
+        ("Error executing script. %s", ("PRIVATE",)),
+    ]:
+        monitor.handle(
+            logging.LogRecord(
+                "homeassistant.components.automation.a",
+                logging.ERROR,
+                "",
+                1,
+                msg,
+                args,
+                None,
+            )
+        )
+    errors, drops = monitor.take_automation_errors()
+    assert [a[1] for a in errors] == ["automation.a", "automation.b"]
+    assert "PRIVATE" not in repr(errors) and drops == 0
+    assert monitor.take_automation_errors() == ([], 0)

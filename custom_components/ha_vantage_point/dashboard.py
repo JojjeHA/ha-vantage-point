@@ -7,6 +7,8 @@ from homeassistant.components import frontend, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.exceptions import HomeAssistantError
 
+from .automation_data import TYPES as AUTO_TYPES
+from .automation_data import VIEWS as AUTO_VIEWS
 from .checkpoint_charlie import normalized_address
 from .const import DOMAIN
 from .dashboard_data import KINDS, MAX_PAGE, SCOPES, SEVERITIES, SORTS, VIEWS
@@ -82,6 +84,37 @@ async def websocket_test_notification(hass, connection, msg):
     connection.send_result(msg["id"], {"result": result})
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/automation_dashboard",
+        vol.Optional("view", default="activity"): vol.In(AUTO_VIEWS),
+        vol.Optional("days", default=7): vol.In((1, 7, 30, 90)),
+        vol.Optional("kind", default="all"): vol.In(AUTO_TYPES),
+        vol.Optional("order", default="starts"): vol.In(
+            ("starts", "name", "errors", "bursts", "conflicts")
+        ),
+        vol.Optional("page", default=0): vol.All(int, vol.Range(min=0, max=4000)),
+        vol.Optional("idle", default=30): vol.In((30, 90)),
+        vol.Optional("search", default=""): vol.All(str, vol.Length(max=128)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_automations(hass, connection, msg):
+    runtime = hass.data.get(DOMAIN)
+    if runtime is None:
+        connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
+        return
+    try:
+        result = await runtime.automations.flush(msg)
+    except HomeAssistantError:
+        connection.send_error(
+            msg["id"], "unavailable", "Automation history unavailable"
+        )
+        return
+    connection.send_result(msg["id"], result)
+
+
 async def async_setup_dashboard(hass):
     """Expose only bundled static frontend assets; no data is served statically."""
     root = Path(__file__).parent
@@ -99,6 +132,7 @@ async def async_setup_dashboard(hass):
         ]
     )
     websocket_api.async_register_command(hass, websocket_dashboard)
+    websocket_api.async_register_command(hass, websocket_automations)
     websocket_api.async_register_command(hass, websocket_test_notification)
 
 
@@ -113,7 +147,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=audio1",
+                "module_url": f"{ASSET_PATH}/panel.js?v=automation1",
                 "embed_iframe": False,
                 "trust_external": False,
             }

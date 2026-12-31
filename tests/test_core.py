@@ -314,6 +314,7 @@ def test_security_alert_options():
                 "ip_intelligence",
                 "security_alerts",
                 "notification_sounds",
+                "automation_monitor",
                 "risk_thresholds",
             }
             form = await flow.async_step_security_alerts()
@@ -811,5 +812,90 @@ def test_sound_preview_draft(tmp_path):
             assert "sound_action" not in result["data"]
             assert len(phones) == 1
         unsub()
+
+    asyncio.run(exercise())
+
+
+def test_automation_module(tmp_path):
+    import voluptuous as vol
+    from homeassistant.components.frontend import DATA_PANELS
+
+    from custom_components.ha_vantage_point.dashboard import (
+        PANEL_PATH,
+        websocket_automations,
+    )
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        hass.http = SimpleNamespace(async_register_static_paths=AsyncMock())
+        hass.config_entries = Mock()
+        hass.config_entries.async_forward_entry_setups = AsyncMock()
+        hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+        await integration.async_setup(hass, {})
+        cleanup = []
+        entry = SimpleNamespace(
+            entry_id="test", options={}, async_on_unload=cleanup.append
+        )
+        hass.states.async_set("automation.on_rule", "on", {"friendly_name": "Hall on"})
+        hass.states.async_set(
+            "automation.off_rule", "on", {"friendly_name": "Hall off"}
+        )
+        assert await integration.async_setup_entry(hass, entry)
+        assert hass.data[DATA_PANELS][PANEL_PATH].require_admin
+        msg = websocket_automations._ws_schema(
+            {"id": 8, "type": DOMAIN + "/automation_dashboard", "view": "findings"}
+        )
+        with pytest.raises(vol.Invalid):
+            websocket_automations._ws_schema({**msg, "view": "raw"})
+        with pytest.raises(Unauthorized):
+            websocket_automations(hass, SimpleNamespace(user=None), msg)
+
+        async def service(call):
+            pass
+
+        for action in ("on", "off"):
+            ctx = Context()
+            hass.services.async_register("light", "turn_" + action, service)
+            hass.bus.async_fire(
+                "automation_triggered",
+                {"entity_id": f"automation.{action}_rule"},
+                context=ctx,
+            )
+            await hass.services.async_call(
+                "light",
+                "turn_" + action,
+                {"entity_id": "light.hall", "sensitive": "PRIVATE"},
+                context=ctx,
+                blocking=True,
+            )
+        logging.getLogger("homeassistant.components.automation.on_rule").error(
+            "Error while executing automation %s: %s", "automation.on_rule", "PRIVATE"
+        )
+        await hass.async_block_till_done()
+        conn = Mock()
+        conn.user = SimpleNamespace(is_admin=True)
+        done = asyncio.Event()
+        conn.send_result.side_effect = lambda *_: done.set()
+        websocket_automations(hass, conn, msg)
+        await asyncio.wait_for(done.wait(), 3)
+        data = conn.send_result.call_args.args[1]
+        assert data["summary"]["starts"] == 2
+        assert data["summary"]["conflicts"] == 1
+        assert data["summary"]["errors"] == 1
+        assert "PRIVATE" not in repr(data)
+        path = entry.runtime_data.automations.history.path
+        assert b"PRIVATE" not in path.read_bytes()
+        assert await integration.async_unload_entry(hass, entry)
+        for unsub in cleanup:
+            unsub()
+        cleanup.clear()
+        assert await integration.async_setup_entry(hass, entry)
+        data = await entry.runtime_data.automations.flush(msg)
+        assert data["summary"]["starts"] == 2
+        assert await integration.async_unload_entry(hass, entry)
+        for unsub in cleanup:
+            unsub()
+        await integration.async_remove_entry(hass, entry)
+        assert not path.exists()
 
     asyncio.run(exercise())
