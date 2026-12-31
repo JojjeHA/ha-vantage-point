@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Link automation names and trace history, display seconds, allow administrators to acknowledge and reopen findings and clear one automation's history with confirmation.
+- Show a single focus ring in both dashboard search fields.
+
 - Add Automation Monitor with searchable activity, logged errors, possible loops and conflicting commands, inactivity, thresholds and exclusions. Store observations locally and restrict dashboard access to administrators.
 - Explain notification playback on receiving phones in setup, test confirmation and README. Add frontend refresh instructions.
 

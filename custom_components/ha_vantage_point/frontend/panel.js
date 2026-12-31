@@ -5,6 +5,9 @@ const TABS = ["overview", "events", "sources", "alerts"];
 const AUTO_TABS=["activity","inventory","findings","inactivity"];
 const TEXT = {
   en: {
+    historyAction:"History", review:"Review", open:"Open", handled:"Acknowledged", ack:"Acknowledge", reopen:"Reopen",
+    trace:"View trace", clear:"Clear history", failedReview:"Could not update history. Refresh and check the result.",
+    clearConfirm:"Permanently clear all Automation Monitor history for this entity across all dates? This also removes shared conflicts and resets inactivity tracking. The automation and Home Assistant traces stay intact. This cannot be undone.",
     autoLoading:"Loading automations…",
 
     "autoTitle": "Automation Monitor",
@@ -92,6 +95,9 @@ const TEXT = {
     dataNote: "Recorded observations only. Gaps in monitoring may affect counts.", scoreNote: "Provider score, not a probability of intrusion.",
   },
   sv: {
+    historyAction:"Historik", review:"Hantering", open:"Öppna", handled:"Kvitterad", ack:"Kvittera", reopen:"Öppna igen",
+    trace:"Visa spårning", clear:"Rensa historik", failedReview:"Kunde inte uppdatera historiken. Uppdatera sidan och kontrollera resultatet.",
+    clearConfirm:"Rensa all historik för denna entitet i Automation Monitor för alla datum? Även gemensamma konflikter tas bort och inaktivitetstiden nollställs. Automationen och Home Assistants spårningar finns kvar. Åtgärden går inte att ångra.",
     autoLoading:"Hämtar automationer…",
 
     "autoTitle": "Automation Monitor",
@@ -202,7 +208,7 @@ class VantagePointPanel extends HTMLElement {
       clearTimeout(this._debounce);
       this._debounce = setTimeout(() => this._load(), 300);
     });
-    this._auto=false;this._order="starts";this._idle=30;this._finding="all";
+    this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="all";
     this._tab="overview"; this._days=7; this._page=0; this._query=""; this._scope="all";
     this._kind="all"; this._sort="failures"; this._severity="all";
     this._request=0; this._profileRequest=0; this._loading=false; this._data=null; this._lang="en";
@@ -240,6 +246,7 @@ class VantagePointPanel extends HTMLElement {
   date(v, timeOnly=false, utc=false) {
     if(!v)return "—"; const d=new Date(v); if(!Number.isFinite(d.getTime()))return "—";
     const options=timeOnly?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"};
+    if(this._auto&&!timeOnly)options.second="2-digit";
     try{return new Intl.DateTimeFormat(this._lang,{...options,timeZone:utc?"UTC":this._hass?.config?.time_zone}).format(d);}
     catch{return new Intl.DateTimeFormat(this._lang,options).format(d);}
   }
@@ -255,7 +262,7 @@ class VantagePointPanel extends HTMLElement {
     const select=(id,label,keys,selected)=>`<label><span>${t(label)}</span><select id="${id}">${keys.map(k=>this._option(k,this.t(k==="error"?"executionError":k),selected)).join("")}</select></label>`;
     let field="";
     if(this._tab==="inventory")field=select("order","sort",["starts","errors","bursts","conflicts","name"],this._order);
-    if(this._tab==="findings")field=select("finding","event",["all","error","burst","conflict"],this._finding);
+    if(this._tab==="findings")field=select("finding","event",["all","error","burst","conflict"],this._finding)+select("review","review",["all","open","handled"],this._review);
     if(this._tab==="inactivity")field=select("idle","minimumIdle",["30","90"],String(this._idle));
     return `<div class="filters"><label class="search">${icon("magnify")}<input id="search" type="search" maxlength="128" value="${esc(this._query)}" placeholder="${t("autoSearch")}" aria-label="${t("autoSearch")}"></label>${field}</div>`;
   }
@@ -263,19 +270,35 @@ class VantagePointPanel extends HTMLElement {
     const t=k=>esc(this.t(k)), n=v=>esc(this.n(v));
     if(!rows.length)return `<div class="empty">${t(view==="inactivity"?"noIdle":view==="activity"?"noStarts":"autoEmpty")}</div>`;
     const head=keys=>`<thead><tr>${keys.map(k=>`<th>${t(k)}</th>`).join("")}</tr></thead>`;
-    const identity=(name,key)=>`<strong>${esc(name)}</strong><small class="block mono muted">${esc(key)}</small>`;
+    const route=(key,trace=false)=>{
+      const state=this._hass?.states?.[key];
+      if(!state||!/^automation\.[a-z0-9_]+$/.test(key))return "";
+      const id=String(state.attributes?.id??"");
+      if(!id||id==="."||id==="..")return trace?"":"/config/automation/show/"+encodeURIComponent(key);
+      return "/config/automation/"+(trace?"trace/":"edit/")+encodeURIComponent(id);
+    };
+    const identity=(name,key)=>{
+      const href=route(key);
+      const label=href?`<a class="auto-name" href="${esc(href)}" target="_blank" rel="noopener">${esc(name)}</a>`:`<strong>${esc(name)}</strong>`;
+      return label+`<small class="block mono muted">${esc(key)}</small>`;
+    };
     const wrap=(keys,body)=>`<div class="table-scroll"><table class="auto-table">${head(keys)}<tbody>${body}</tbody></table></div>`;
-    if(view==="findings")return wrap(["date","event","automation","evidence"],rows.map(r=>{
+    if(view==="findings")return wrap(["date","event","automation","evidence","review"],rows.map(r=>{
+      const href=r.kind==="error"?route(r.entity,true):"";
+      const trace=href?`<div><a class="trace-link" href="${esc(href)}" target="_blank" rel="noopener">${t("trace")} ${icon("open-in-new")}</a></div>`:"";
+      const op=r.handled?"reopen":"ack";
+      const review=`<td class="review-cell">${r.handled?this._pill("active",this.t("handled")):""}<button class="text-button" data-action="${op}" data-key="${esc(r.id)}">${t(op)}</button></td>`;
       const conflict=r.kind==="conflict";
       const what=conflict?`${identity(r.other_name,r.other)}<span class="block">↓</span>`:"";
       const detail=conflict?`<strong class="mono">${esc(r.target)}</strong><small class="block">${esc(r.detail)}</small>`:r.kind==="burst"?`${esc(r.detail)} ${t("perMinute")}`:t("errorHint");
-      return `<tr><td class="nowrap">${esc(this.date(r.time))}</td><td>${this._pill(r.kind==="error"?"high":"medium",this.t(r.kind==="error"?"executionError":r.kind))}</td><td>${what}${identity(r.entity_name,r.entity)}</td><td>${detail}</td></tr>`;
+      return `<tr><td class="nowrap">${esc(this.date(r.time))}</td><td>${this._pill(r.kind==="error"?"high":"medium",this.t(r.kind==="error"?"executionError":r.kind))}</td><td>${what}${identity(r.entity_name,r.entity)}</td><td>${detail}${trace}</td>${review}</tr>`;
     }).join(""));
-    const idle=view==="inactivity";
-    return wrap(idle?["automation","observedDays","lastStart"]:["automation","state","starts","errors","bursts","conflicts","lastStart"],rows.map(r=>{
+    const idle=view==="inactivity", canClear=view==="inventory";
+    return wrap(idle?["automation","observedDays","lastStart"]:["automation","state","starts","errors","bursts","conflicts","lastStart",...(canClear?["historyAction"]:[])],rows.map(r=>{
       const fields=idle?`<td class="numeric">${n(r.observed)}</td>`:`<td>${this._pill(r.state==="on"?"active":"unknown",this.t(r.state))}</td>
       ${["starts","errors","bursts","conflicts"].map(k=>`<td class="numeric ${r[k]&&k!=="starts"?"flagged":""}">${n(r[k])}</td>`).join("")}`;
-      return `<tr><td>${identity(r.name,r.entity)}</td>${fields}<td class="nowrap">${esc(this.date(r.last))}</td></tr>`;
+      const clear=canClear?`<td><button class="text-button clear-history" data-action="clear" data-key="${esc(r.entity)}">${t("clear")}</button></td>`:"";
+      return `<tr><td>${identity(r.name,r.entity)}</td>${fields}<td class="nowrap">${esc(this.date(r.last))}</td>${clear}</tr>`;
     }).join(""));
   }
   _automation(d){
@@ -298,7 +321,7 @@ class VantagePointPanel extends HTMLElement {
     if(this._dialog()?.open)this._closeProfile();
     const t=k=>this.t(this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     this.shadowRoot.innerHTML=`
-      <link rel="stylesheet" href="${esc(new URL("panel.css?v=automation1",ASSETS).href)}">
+      <link rel="stylesheet" href="${esc(new URL("panel.css?v=automation3",ASSETS).href)}">
       <div class="shell">
         <header class="topbar"><div class="brand"><ha-menu-button></ha-menu-button><img class="brand-icon" src="${esc(new URL("icon.png",ASSETS).href)}" alt="">
           <div><div class="brand-name">HA Vantage Point</div><div class="brand-sub">${esc(t("module"))}</div></div></div>
@@ -352,14 +375,35 @@ class VantagePointPanel extends HTMLElement {
       button.disabled = false;
     }
   }
+  async _manage(button){
+    if(!this._auto||!this._hass?.user?.is_admin||this._saving||button.disabled)return;
+    const {action,key}=button.dataset;
+    const request={type:"ha_vantage_point/automation_review",action,key};
+    if(action==="clear"){
+      if(this._tab!=="inventory"||!window.confirm(this.t("clearConfirm")+"\n\n"+key))return;
+      request.confirm=key;
+    }else if(this._tab!=="findings")return;
+    this._saving=true;
+    button.disabled=true;
+    try{
+      await this._hass.callWS(request);
+      if(this._auto)await this._load();
+    }catch{
+      window.alert(this.t("failedReview"));
+    }finally{
+      this._saving=false;
+      button.disabled=false;
+    }
+  }
   _click(e){
     const button=e.target.closest("button");if(!button)return;
     const tab=button.dataset.tab, action=button.dataset.action;
+    if(["ack","reopen","clear"].includes(action)){this._manage(button);return;}
     if(button.dataset.module){
       const mode=button.dataset.module==="auto";
       if(this._auto===mode)return;
       clearTimeout(this._debounce);this._request++;this._data=null;this._auto=mode;
-      this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._scope=this._kind=this._severity="all";
+      this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._review="all";this._scope=this._kind=this._severity="all";
       this._build();this._load();return;
     }
     if(this._auto&&AUTO_TABS.includes(button.dataset.go)){
@@ -375,12 +419,12 @@ class VantagePointPanel extends HTMLElement {
     else if(action==="all-events")this._selectTab("events");
   }
   _selectTab(tab,finding){if(this._tab===tab)return;
-    this._finding=["error","burst","conflict"].includes(finding)?finding:"all";
+    this._review="all";this._finding=["error","burst","conflict"].includes(finding)?finding:"all";
     if(this._auto){this.shadowRoot.querySelector("#days").hidden=tab==="inactivity";this._order="starts";}clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query="";this._scope="all";this._kind="all";this._severity="all";
     for(const b of this.shadowRoot.querySelectorAll("[data-tab]")){b.classList.toggle("selected",b.dataset.tab===tab);b.setAttribute("aria-pressed",String(b.dataset.tab===tab));}
     this._filters();this._data=null;this._content().replaceChildren();this._load();
   }
-  _change(e){const id=e.target.id;if(!["days","scope","kind","sort","severity","order","finding","idle"].includes(id))return;clearTimeout(this._debounce);this["_"+id]=(["days","idle"].includes(id))?Number(e.target.value):e.target.value;this._page=0;this._load();}
+  _change(e){const id=e.target.id;if(!["days","scope","kind","sort","severity","order","finding","review","idle"].includes(id))return;clearTimeout(this._debounce);this["_"+id]=(["days","idle"].includes(id))?Number(e.target.value):e.target.value;this._page=0;this._load();}
   async _load(background=false){
     if(!this.isConnected||!this._built)return;
     const content=this._content(),message=this.shadowRoot.querySelector("#message"),token=++this._request;
@@ -388,7 +432,7 @@ class VantagePointPanel extends HTMLElement {
     this._loading=true;content.setAttribute("aria-busy","true");
     if(!background)message.innerHTML=`<div class="loading">${esc(this.t(this._auto?"autoLoading":"loading"))}</div>`;
     try{
-      const data=await this._hass.callWS(this._auto?{type:"ha_vantage_point/automation_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
+      const data=await this._hass.callWS(this._auto?{type:"ha_vantage_point/automation_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
       if(token!==this._request||!this.isConnected)return;
       this._data=data;this._page=data.page??this._page;this._render(data);
       message.replaceChildren();

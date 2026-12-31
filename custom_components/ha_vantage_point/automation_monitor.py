@@ -78,10 +78,10 @@ class AutomationMonitor:
             if s.entity_id not in self.activity.excluded
         }
 
-    async def flush(self, query=None, *, close=False):
+    async def flush(self, query=None, *, close=False, operation=None):
         async with self.lock:
             if self.closed:
-                if query is not None:
+                if query is not None or operation is not None:
                     raise HomeAssistantError("Automation monitor unloaded")
                 return
             self.closed = close
@@ -114,11 +114,19 @@ class AutomationMonitor:
                 if self.healthy:
                     _LOGGER.error("Automation history write failed")
                 self.healthy = False
-                if query is not None:
+                if query is not None or operation is not None:
                     raise HomeAssistantError("Automation history unavailable") from err
                 return
-            if query is not None:
+            if query is not None or operation is not None:
                 try:
+                    if operation is not None:
+                        action, key = operation
+                        if action == "clear":
+                            activity.forget(key)
+                        count = await self.hass.async_add_executor_job(
+                            self.history.manage, action, key
+                        )
+                        return {"changed": count}
                     result = await self.hass.async_add_executor_job(
                         self.history.report, inventory, query, now
                     )

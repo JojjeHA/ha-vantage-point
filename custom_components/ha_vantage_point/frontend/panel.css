@@ -135,6 +135,7 @@ select {max-width:100%;color:var(--primary-text-color,#202b32);font-size:13px}
 .search {flex:1 1 270px;display:flex;align-items:center;gap:8px;border:1px solid var(--vp-border);border-radius:8px;background:var(--vp-card);padding:0 11px;color:var(--vp-muted)}
 .search input {padding:9px 0;border:0;width:100%;background:transparent;color:var(--primary-text-color,#202b32);font-size:13px}
 .search:focus-within {outline:2px solid var(--vp-accent)}
+.search input:focus {outline:none}
 .empty {padding:30px 18px;text-align:center;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--vp-muted);font-size:13px;line-height:1.5}
 .chart-empty {height:158px}
 .chart-empty ha-icon {--mdc-icon-size:25px}
@@ -205,3 +206,12 @@ dd {margin:0;font-size:13px;font-weight:550;overflow-wrap:anywhere}
 .auto-table .mono {overflow-wrap:anywhere}
 .auto-table .flagged {color:var(--vp-yellow)}
 @media(max-width:600px){.modules {width:100%;flex-wrap:nowrap}.modules button{flex:1;padding:6px 4px;font-size:12px}.modules ha-icon{display:none}.auto-banner{padding:10px 12px}.auto-table td{min-width:85px}.auto-table .pill{white-space:normal}}
+
+.auto-name {color:var(--vp-accent);font-weight:650;overflow-wrap:anywhere}
+.auto-name:hover,.auto-name:focus-visible {text-decoration:underline}
+.auto-table .review-cell {white-space:nowrap}
+.auto-table .review-cell .pill {display:flex;width:fit-content;margin:0 auto 4px}
+.auto-table .clear-history {color:var(--error-color,#b53238)}
+.auto-table .trace-link {display:inline-flex;align-items:center;gap:4px;padding:4px 0;font-weight:600}
+.auto-table .trace-link ha-icon {--mdc-icon-size:16px}
+.auto-table .trace-link:hover {text-decoration:underline}

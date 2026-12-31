@@ -954,3 +954,32 @@ def test_automation_error_privacy():
     assert [a[1] for a in errors] == ["automation.a", "automation.b"]
     assert "PRIVATE" not in repr(errors) and drops == 0
     assert monitor.take_automation_errors() == ([], 0)
+
+
+def test_review_existing_history_and_expiry(tmp_path):
+    import sqlite3
+
+    mod = _automation_data()
+    path = tmp_path / "existing.db"
+    key = "automation.demo"
+    now = 10000000
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "CREATE TABLE activity(id TEXT PRIMARY KEY, ts REAL, entity TEXT, kind TEXT, other TEXT, target TEXT, detail TEXT)"
+        )
+        db.execute(
+            "INSERT INTO activity VALUES('before',?,?,'error',NULL,NULL,NULL)",
+            (now - 1, key),
+        )
+    history = mod.AutomationHistory(path)
+    history.write([("start", now, key, "start", None, None, None)], {key}, set(), now)
+    assert history.manage("ack", "start") == 0
+    assert history.manage("ack", "before") == 1
+    assert history.manage("ack", "before") == 0
+    result = history.report(
+        {key: ("Demo", "on")}, {"days": 7, "view": "findings", "review": "handled"}, now
+    )
+    assert result["total"] == 1
+    assert result["summary"]["starts"] == result["summary"]["errors"] == 1
+    history.write([], {key}, set(), now + 91 * 86400)
+    assert history.manage("reopen", "before") == 0

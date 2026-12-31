@@ -883,6 +883,36 @@ def test_automation_module(tmp_path):
         assert data["summary"]["conflicts"] == 1
         assert data["summary"]["errors"] == 1
         assert "PRIVATE" not in repr(data)
+        from custom_components.ha_vantage_point.dashboard import websocket_review
+
+        finding = next(row for row in data["items"] if row["kind"] == "error")
+        ack = websocket_review._ws_schema(
+            {
+                "type": DOMAIN + "/automation_review",
+                "id": 9,
+                "action": "ack",
+                "key": finding["id"],
+            }
+        )
+        with pytest.raises(Unauthorized):
+            websocket_review(hass, SimpleNamespace(user=None), ack)
+        with pytest.raises(vol.Invalid):
+            websocket_review._ws_schema({**ack, "action": "delete_all"})
+        done.clear()
+        websocket_review(hass, conn, ack)
+        await asyncio.wait_for(done.wait(), 3)
+        assert conn.send_result.call_args.args[1] == {"changed": 1}
+        clear = {**ack, "action": "clear", "key": "automation.on_rule"}
+        conn.send_error.side_effect = lambda *_: done.set()
+        for invalid in [
+            clear,
+            {**clear, "confirm": "automation.off_rule"},
+            {**clear, "key": "*", "confirm": "*"},
+        ]:
+            done.clear()
+            websocket_review(hass, conn, invalid)
+            await asyncio.wait_for(done.wait(), 3)
+            assert conn.send_error.call_args.args[1] == "invalid_target"
         path = entry.runtime_data.automations.history.path
         assert b"PRIVATE" not in path.read_bytes()
         assert await integration.async_unload_entry(hass, entry)
@@ -892,6 +922,27 @@ def test_automation_module(tmp_path):
         assert await integration.async_setup_entry(hass, entry)
         data = await entry.runtime_data.automations.flush(msg)
         assert data["summary"]["starts"] == 2
+        monitor = entry.runtime_data.automations
+        reviewed = await monitor.flush({**msg, "review": "handled"})
+        assert [r["id"] for r in reviewed["items"]] == [finding["id"]]
+        assert reviewed["summary"]["errors"] == 1
+        assert (await monitor.flush({**msg, "review": "open"}))["total"] == 1
+        assert await monitor.flush(operation=("reopen", finding["id"])) == {
+            "changed": 1
+        }
+        assert (await monitor.flush({**msg, "review": "open"}))["total"] == 2
+        await monitor.flush(operation=("ack", finding["id"]))
+        done.clear()
+        websocket_review(hass, conn, {**clear, "confirm": clear["key"]})
+        await asyncio.wait_for(done.wait(), 3)
+        assert conn.send_result.call_args.args[1] == {"changed": 3}
+        fresh = await monitor.flush({**msg, "view": "inventory"})
+        assert fresh["summary"]["conflicts"] == fresh["summary"]["errors"] == 0
+        assert fresh["summary"]["starts"] == 1
+        assert fresh["items"][0]["entity"] == "automation.off_rule"
+        assert fresh["items"][1]["last"] is None
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT COUNT(*) FROM acknowledged").fetchone() == (0,)
         assert await integration.async_unload_entry(hass, entry)
         for unsub in cleanup:
             unsub()

@@ -78,6 +78,13 @@ class Activity:
             self.dropped += 1
         self.pending.append((uuid4().hex, ts, entity, kind, other, target, detail))
 
+    def forget(self, entity):
+        self.recent.pop(entity, None)
+        for cache in (self.contexts, self.targets):
+            for key, value in list(cache.items()):
+                if value[0] == entity:
+                    del cache[key]
+
     def start(self, entity, context, ts):
         if (
             not isinstance(entity, str)
@@ -159,6 +166,9 @@ class AutomationHistory:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS limits(id INTEGER PRIMARY KEY, trimmed REAL)"
             )
+            db.execute("CREATE TABLE IF NOT EXISTS acknowledged(id TEXT PRIMARY KEY)")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS drop_ack AFTER DELETE ON activity
+                BEGIN DELETE FROM acknowledged WHERE id=OLD.id; END""")
             db.executemany("INSERT OR IGNORE INTO activity VALUES(?,?,?,?,?,?,?)", rows)
             db.execute("DELETE FROM activity WHERE ts<?", (now - 90 * DAY,))
             cutoff = db.execute(
@@ -195,6 +205,27 @@ class AutomationHistory:
             db.execute("DELETE FROM coverage WHERE touched<?", (now - 90 * DAY,))
         self.previous = now
         self.previous_enabled = enabled
+
+    def manage(self, action, key):
+        """Called only under the monitor lock after a successful flush."""
+        with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
+            if action == "clear" and ID.fullmatch(key):
+                count = db.execute(
+                    "DELETE FROM activity WHERE entity=? OR other=?", (key, key)
+                ).rowcount
+                db.execute("DELETE FROM coverage WHERE entity=?", (key,))
+                return count
+            if action == "ack":
+                return db.execute(
+                    """INSERT OR IGNORE INTO acknowledged
+                       SELECT id FROM activity WHERE id=? AND kind!='start'""",
+                    (key,),
+                ).rowcount
+            if action == "reopen":
+                return db.execute(
+                    "DELETE FROM acknowledged WHERE id=?", (key,)
+                ).rowcount
+            raise ValueError("Invalid history operation")
 
     def report(self, inventory, query, now):
         days = query["days"]
@@ -263,6 +294,13 @@ class AutomationHistory:
             if view == "findings":
                 clauses = ["ts BETWEEN ? AND ?", "kind!='start'"]
                 params = [start, now]
+                status = query.get("review", "all")
+                if status in ("open", "handled"):
+                    clauses.append(
+                        "id "
+                        + ("NOT " if status == "open" else "")
+                        + "IN (SELECT id FROM acknowledged)"
+                    )
                 if kind != "all":
                     clauses.append("kind=?")
                     params.append(kind)
@@ -286,7 +324,7 @@ class AutomationHistory:
                 page = min(page, max(0, (total - 1) // 25))
                 items = []
                 for row in db.execute(
-                    "SELECT * FROM activity WHERE "
+                    "SELECT *, id IN (SELECT id FROM acknowledged) AS handled FROM activity WHERE "
                     + where
                     + " ORDER BY ts DESC,rowid DESC LIMIT 25 OFFSET ?",
                     [*params, page * 25],

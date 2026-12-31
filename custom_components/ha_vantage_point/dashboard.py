@@ -7,6 +7,7 @@ from homeassistant.components import frontend, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.exceptions import HomeAssistantError
 
+from .automation_data import ID
 from .automation_data import TYPES as AUTO_TYPES
 from .automation_data import VIEWS as AUTO_VIEWS
 from .checkpoint_charlie import normalized_address
@@ -90,6 +91,7 @@ async def websocket_test_notification(hass, connection, msg):
         vol.Optional("view", default="activity"): vol.In(AUTO_VIEWS),
         vol.Optional("days", default=7): vol.In((1, 7, 30, 90)),
         vol.Optional("kind", default="all"): vol.In(AUTO_TYPES),
+        vol.Optional("review", default="all"): vol.In(("all", "open", "handled")),
         vol.Optional("order", default="starts"): vol.In(
             ("starts", "name", "errors", "bursts", "conflicts")
         ),
@@ -107,6 +109,41 @@ async def websocket_automations(hass, connection, msg):
         return
     try:
         result = await runtime.automations.flush(msg)
+    except HomeAssistantError:
+        connection.send_error(
+            msg["id"], "unavailable", "Automation history unavailable"
+        )
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/automation_review",
+        vol.Required("action"): vol.In(("ack", "reopen", "clear")),
+        vol.Required("key"): vol.All(str, vol.Length(min=1, max=261)),
+        vol.Optional("confirm"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_review(hass, connection, msg):
+    runtime = hass.data.get(DOMAIN)
+    if runtime is None:
+        connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
+        return
+    action, key = msg["action"], msg["key"]
+    if action == "clear":
+        valid = ID.fullmatch(key) and msg.get("confirm") == key
+    else:
+        valid = len(key) == 32 and all(c in "0123456789abcdef" for c in key)
+    if not valid:
+        connection.send_error(
+            msg["id"], "invalid_target", "Invalid target or confirmation"
+        )
+        return
+    try:
+        result = await runtime.automations.flush(operation=(action, key))
     except HomeAssistantError:
         connection.send_error(
             msg["id"], "unavailable", "Automation history unavailable"
@@ -133,6 +170,7 @@ async def async_setup_dashboard(hass):
     )
     websocket_api.async_register_command(hass, websocket_dashboard)
     websocket_api.async_register_command(hass, websocket_automations)
+    websocket_api.async_register_command(hass, websocket_review)
     websocket_api.async_register_command(hass, websocket_test_notification)
 
 
@@ -147,7 +185,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=automation1",
+                "module_url": f"{ASSET_PATH}/panel.js?v=automation3",
                 "embed_iframe": False,
                 "trust_external": False,
             }
