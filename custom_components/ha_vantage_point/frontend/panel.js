@@ -1,0 +1,308 @@
+/* HA Vantage Point — local, dependency-free administrator panel. */
+const COMMAND = "ha_vantage_point/security_dashboard";
+const ASSETS = new URL(".", import.meta.url);
+const TABS = ["overview", "events", "sources", "alerts"];
+const TEXT = {
+  en: {
+    overview: "Overview", events: "Events", sources: "IP sources", alerts: "Alerts",
+    module: "Checkpoint Charlie", subtitle: "Security monitoring", refresh: "Refresh",
+    settings: "Integration settings", updated: "Updated", period: "Time range",
+    d1: "Last 24 hours", d7: "Last 7 days", d30: "Last 30 days", d90: "Last 90 days",
+    risk: "Current risk level", current: "Latest assessment", noIndicators: "No active risk indicators in the latest assessment.",
+    monitorWarning: "Monitoring gaps or dropped records detected. The assessment may be incomplete.", chartData: "View exact values", riskNote: "Observed indicators, not a confirmed intrusion.", riskUnknown: "Risk assessment unavailable",
+    failures: "Authentication failures", external: "Unique external IPs", bans: "Observed IP bans", probes: "Suspected probes",
+    activity: "Security activity", utcBuckets: "UTC time buckets", hourly: "Hourly activity", daily: "Daily activity", weekly: "7-day buckets",
+    topSources: "Most active IP sources", recentEvents: "Recent events", allSources: "All sources", allEvents: "All events",
+    monitoring: "Monitoring status", logging: "Log monitoring", storage: "History storage", intelligence: "IP Intelligence",
+    notifications: "Alert delivery", dropped: "Dropped records since start", budget: "Requests today", cached: "Cached profiles",
+    active: "Active", inactive: "Check status", unknown: "Unknown", normal: "Normal", low: "Low", medium: "Medium", high: "High", critical: "Critical",
+    ready: "Ready", checking: "Checking", disabled: "Disabled", local_limit: "Local limit reached", provider_limit: "Provider limit reached",
+    auth_error: "Invalid API key", unavailable: "Unavailable", storage_error: "Storage error", quiet_hours: "Quiet hours",
+    cooldown: "Cooldown", dispatching: "Dispatching", delivery_error: "Delivery error", dispatched: "Dispatched", partial: "Partial", failed: "Failed", reserved: "Reserved / unknown",
+    search: "Search IP, path, client, ISP or country code", scope: "Source scope", kind: "Event type", sort: "Sort by", severity: "Risk level",
+    all: "All", scope_external: "External", local: "Local", auth_failure: "Rejected authentication", ban: "Observed ban", probe: "Suspected probe",
+    recent: "Most recent", failuresSort: "Most failures", date: "Time", ip: "IP address", event: "Event", path: "Request path", client: "Client",
+    country: "Country / network", score: "Abuse score", last: "Last seen", first: "First seen", total: "Matches",
+    noEvents: "No matching security events.", noSources: "No matching IP sources.", noAlerts: "No alert attempts in this period.",
+    emptyTrend: "No observed security events in this period.", access: "Administrator access is required.",
+    error: "Security data could not be loaded. Check the integration and try again.", loading: "Loading security data…", retry: "Try again",
+    previous: "Previous", next: "Next", page: "Page", of: "of", close: "Close", profile: "IP profile", timeRange: "Selected period",
+    fresh: "Fresh", stale: "Stale", not_checked: "Not checked", not_eligible: "Not eligible", provider: "Reputation provider",
+    network: "Network information", isp: "ISP", usage: "Usage type", domain: "Domain", hostnames: "Hostnames", tor: "Tor indicator",
+    whitelisted: "Provider whitelist", reports: "Reports", reporters: "Distinct reporters", lastReport: "Last report", checked: "Checked",
+    yes: "Yes", no: "No", paths: "Observed request paths", clients: "Observed client families", profileMissing: "No observations for this IP in the selected period.",
+    profileNote: "Location and reputation describe an IP address, not the identity or location of an attacker. Client hints can be spoofed.",
+    observed: "Observed events", deferred: "Deferred summary", outcome: "Dispatch outcome", channels: "Channels", eventChannel: "Automation event",
+    persistentChannel: "Persistent notification", notifyChannel: "Notifier", deliveryChannel: "Delivery", sent: "Action accepted", notSent: "Failed",
+    alertNote: "A dispatched action does not guarantee delivery to a device.", alertAttempts: "Alert attempts",
+    authentication_failures: "Authentication failures in 15 min",
+    repeated_sources: "Sources exceeding the per-IP threshold in 10 min", suspected_probes: "Suspected probes in 15 min",
+    reputation_sources: "Sources with elevated fresh reputation", repeated_reputation: "Repeated sources with elevated reputation",
+    observed_bans: "Observed bans in 15 min", distributed_attempts: "Distinct external sources in 15 min",
+    authentication_burst: "Failures in 5 min", combined_burst_distribution: "Combined burst and distributed activity",
+    dataNote: "Recorded observations only. Gaps in monitoring may affect counts.", scoreNote: "Provider score, not a probability of intrusion.",
+  },
+  sv: {
+    overview: "Översikt", events: "Händelser", sources: "IP-källor", alerts: "Notifieringar",
+    module: "Checkpoint Charlie", subtitle: "Säkerhetsövervakning", refresh: "Uppdatera",
+    settings: "Integrationsinställningar", updated: "Uppdaterad", period: "Tidsperiod",
+    d1: "Senaste 24 timmarna", d7: "Senaste 7 dagarna", d30: "Senaste 30 dagarna", d90: "Senaste 90 dagarna",
+    risk: "Aktuell risknivå", current: "Senaste bedömning", noIndicators: "Inga aktiva riskindikatorer vid senaste bedömningen.",
+    monitorWarning: "Övervakningsavbrott eller tappade poster har upptäckts. Bedömningen kan vara ofullständig.", chartData: "Visa exakta värden", riskNote: "Observerade indikatorer, inte bekräftat intrång.", riskUnknown: "Riskbedömning saknas",
+    failures: "Autentiseringsfel", external: "Unika externa IP-adresser", bans: "Observerade IP-blockeringar", probes: "Misstänkta sonderingar",
+    activity: "Säkerhetsaktivitet", utcBuckets: "Tidsintervall i UTC", hourly: "Aktivitet per timme", daily: "Aktivitet per dag", weekly: "7-dagarsintervall",
+    topSources: "Mest aktiva IP-källor", recentEvents: "Senaste händelser", allSources: "Alla källor", allEvents: "Alla händelser",
+    monitoring: "Övervakningsstatus", logging: "Loggövervakning", storage: "Historiklagring", intelligence: "IP Intelligence",
+    notifications: "Notifieringsstatus", dropped: "Tappade poster sedan start", budget: "Uppslag idag", cached: "Cachade profiler",
+    active: "Aktiv", inactive: "Kontrollera status", unknown: "Okänd", normal: "Normal", low: "Låg", medium: "Måttlig", high: "Hög", critical: "Kritisk",
+    ready: "Redo", checking: "Kontrollerar", disabled: "Inaktiverad", local_limit: "Lokal gräns nådd", provider_limit: "Leverantörens gräns nådd",
+    auth_error: "Ogiltig API-nyckel", unavailable: "Otillgänglig", storage_error: "Lagringsfel", quiet_hours: "Tysta timmar",
+    cooldown: "Paus mellan notiser", dispatching: "Skickar", delivery_error: "Leveransfel", dispatched: "Skickad", partial: "Delvis", failed: "Misslyckad", reserved: "Reserverad / okänd",
+    search: "Sök IP, sökväg, klient, operatör eller landskod", scope: "Källtyp", kind: "Händelsetyp", sort: "Sortera efter", severity: "Risknivå",
+    all: "Alla", scope_external: "Extern", local: "Lokal", auth_failure: "Avvisad autentisering", ban: "Observerad blockering", probe: "Misstänkt sondering",
+    recent: "Senast observerad", failuresSort: "Flest fel", date: "Tid", ip: "IP-adress", event: "Händelse", path: "Sökväg", client: "Klient",
+    country: "Land / nätverk", score: "Missbrukspoäng", last: "Senast sedd", first: "Först sedd", total: "Träffar",
+    noEvents: "Inga matchande säkerhetshändelser.", noSources: "Inga matchande IP-källor.", noAlerts: "Inga notifieringsförsök under perioden.",
+    emptyTrend: "Inga observerade säkerhetshändelser under perioden.", access: "Administratörsbehörighet krävs.",
+    error: "Säkerhetsdata kunde inte hämtas. Kontrollera integrationen och försök igen.", loading: "Hämtar säkerhetsdata…", retry: "Försök igen",
+    previous: "Föregående", next: "Nästa", page: "Sida", of: "av", close: "Stäng", profile: "IP-profil", timeRange: "Vald period",
+    fresh: "Aktuell", stale: "Inaktuell", not_checked: "Ej kontrollerad", not_eligible: "Ej uppslagsbar", provider: "Säkerhetsleverantör",
+    network: "Nätverksinformation", isp: "Operatör", usage: "Nätverkstyp", domain: "Domän", hostnames: "Värdnamn", tor: "Tor-indikator",
+    whitelisted: "Leverantörens vitlista", reports: "Rapporter", reporters: "Unika rapportörer", lastReport: "Senaste rapport", checked: "Kontrollerad",
+    yes: "Ja", no: "Nej", paths: "Observerade sökvägar", clients: "Observerade klientfamiljer", profileMissing: "Inga observationer för denna IP under vald period.",
+    profileNote: "Land och säkerhetsprofil beskriver en IP-adress, inte angriparens identitet eller plats. Klientuppgifter kan förfalskas.",
+    observed: "Observerade händelser", deferred: "Uppskjuten sammanfattning", outcome: "Skickningsresultat", channels: "Kanaler", eventChannel: "Automationshändelse",
+    persistentChannel: "Beständig notifiering", notifyChannel: "Notifierare", deliveryChannel: "Leverans", sent: "Åtgärd accepterad", notSent: "Misslyckad",
+    alertNote: "En skickad åtgärd garanterar inte att enheten mottagit notisen.", alertAttempts: "Notifieringsförsök",
+    authentication_failures: "Autentiseringsfel på 15 min",
+    repeated_sources: "Källor över IP-gränsen på 10 min", suspected_probes: "Misstänkta sonderingar på 15 min",
+    reputation_sources: "Källor med färsk förhöjd missbrukspoäng", repeated_reputation: "Upprepade källor med förhöjd missbrukspoäng",
+    observed_bans: "Observerade blockeringar på 15 min", distributed_attempts: "Unika externa källor på 15 min",
+    authentication_burst: "Fel på 5 min", combined_burst_distribution: "Kombinerad anhopning och spridda försök",
+    dataNote: "Endast observerade händelser. Avbrott i övervakningen kan påverka antalen.", scoreNote: "Leverantörens poäng, inte sannolikheten för intrång.",
+  },
+};
+// Provider, event, and user-supplied values must never become markup.
+const esc = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const number = v => typeof v === "number" && Number.isFinite(v) ? v : null;
+const safeClass = v => ["normal","low","medium","high","critical","active","inactive","ready","checking","disabled","unavailable","storage_error","auth_error","delivery_error","local_limit","provider_limit","quiet_hours","cooldown","dispatching","dispatched","partial","failed","reserved","fresh","stale","external","local","unknown","not_checked","not_eligible"].includes(v) ? v : "unknown";
+const icon = name => `<ha-icon icon="mdi:${esc(name)}" aria-hidden="true"></ha-icon>`;
+const tabIcon = {overview:"view-dashboard-outline",events:"format-list-bulleted",sources:"ip-network-outline",alerts:"bell-outline"};
+
+class VantagePointPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({mode:"open"});
+    this._tab="overview"; this._days=7; this._page=0; this._query=""; this._scope="all";
+    this._kind="all"; this._sort="failures"; this._severity="all";
+    this._request=0; this._profileRequest=0; this._loading=false; this._data=null; this._lang="en";
+  }
+  set hass(value) {
+    const before=this._hass?.user?.id, wasAdmin=this._hass?.user?.is_admin;
+    this._hass=value;
+    const language=(value?.locale?.language || value?.language || "en").toLowerCase().split("-")[0];
+    const changed=this._lang!==(language==="sv"?"sv":"en");
+    this._lang=language==="sv"?"sv":"en";
+    this.toggleAttribute("data-dark", Boolean(value?.themes?.darkMode));
+    if (!this.isConnected || !this._built) return;
+    this._setMenu();
+    if (before!==value?.user?.id || wasAdmin!==value?.user?.is_admin) {
+      this._request++; this._profileRequest++; this._data=null; this._closeProfile();
+      this._content().replaceChildren(); this._load();
+    } else if (changed) {
+      this._build(); this._load();
+    }
+  }
+  set narrow(value) { this._narrow=value; this._setMenu(); }
+  set panel(value) { this._panel=value; }
+  connectedCallback() {
+    if (!this._built) this._build();
+    this._load();
+    this._timer=setInterval(()=>{if(document.visibilityState==="visible"&&!this._loading&&!this._dialog()?.open)this._load(true);},60000);
+  }
+  disconnectedCallback() {
+    clearInterval(this._timer); clearTimeout(this._debounce); this._request++; this._profileRequest++;
+    this._data=null; this._loading=false; this._closeProfile();
+    if(this._built)this._content().replaceChildren();
+  }
+  t(key) {return TEXT[this._lang][key] || TEXT.en[key] || key || "—";}
+  n(v) {return number(v)===null?"—":new Intl.NumberFormat(this._lang).format(v);}
+  date(v, timeOnly=false, utc=false) {
+    if(!v)return "—"; const d=new Date(v); if(!Number.isFinite(d.getTime()))return "—";
+    const options=timeOnly?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"};
+    try{return new Intl.DateTimeFormat(this._lang,{...options,timeZone:utc?"UTC":this._hass?.config?.time_zone}).format(d);}
+    catch{return new Intl.DateTimeFormat(this._lang,options).format(d);}
+  }
+  _content(){return this.shadowRoot.querySelector("#content");}
+  _dialog(){return this.shadowRoot.querySelector("dialog");}
+  _setMenu(){const m=this.shadowRoot?.querySelector("ha-menu-button");if(m){m.hass=this._hass;m.narrow=Boolean(this._narrow);}}
+  _pill(key,label){return `<span class="pill ${safeClass(key)}"><span class="dot"></span>${esc(label??this.t(key))}</span>`;}
+  _ip(ip){return `<button class="ip-link" data-action="profile" data-ip="${esc(ip)}">${esc(ip)} ${icon("chevron-right")}</button>`;}
+  _option(value,label,selected){return `<option value="${esc(value)}" ${value===selected?"selected":""}>${esc(label)}</option>`;}
+  _build(){
+    if(this._dialog()?.open)this._closeProfile();
+    const t=k=>this.t(k);
+    this.shadowRoot.innerHTML=`
+      <link rel="stylesheet" href="${esc(new URL("panel.css",ASSETS).href)}">
+      <div class="shell">
+        <header class="topbar"><div class="brand"><ha-menu-button></ha-menu-button><img class="brand-icon" src="${esc(new URL("icon.png",ASSETS).href)}" alt="">
+          <div><div class="brand-name">HA Vantage Point</div><div class="brand-sub">${esc(t("module"))}</div></div></div>
+          <div class="header-actions"><span id="header-status"></span><a class="icon-button settings" href="/config/integrations" title="${esc(t("settings"))}" aria-label="${esc(t("settings"))}">${icon("cog-outline")}</a>
+          <button class="icon-button" data-action="refresh" title="${esc(t("refresh"))}" aria-label="${esc(t("refresh"))}">${icon("refresh")}</button></div></header>
+        <main class="main">
+          <div class="heading"><div><h1>${esc(t("module"))}</h1><p>${esc(t("subtitle"))}</p></div>
+            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days">${[1,7,30,90].map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
+          <nav class="tabs" aria-label="${esc(t("module"))}">${TABS.map(k=>`<button data-tab="${k}" class="tab ${k===this._tab?"selected":""}" aria-pressed="${k===this._tab}">${icon(tabIcon[k])}<span>${esc(t(k))}</span></button>`).join("")}</nav>
+          <div id="filters"></div><div id="message" aria-live="polite"></div><div id="content" aria-busy="false"></div>
+        </main>
+      </div>
+      <dialog aria-labelledby="profile-title"><div class="dialog-header"><div><div class="small-label">${esc(t("profile"))}</div><h2 id="profile-title"></h2></div><button class="icon-button" data-action="close" aria-label="${esc(t("close"))}">${icon("close")}</button></div><div id="profile-content" class="dialog-content"></div></dialog>`;
+    this._built=true;this._setMenu();this._filters();
+    this.shadowRoot.onclick=e=>this._click(e);
+    this.shadowRoot.onchange=e=>this._change(e);
+    this.shadowRoot.oninput=e=>{if(e.target.id==="search"){this._query=e.target.value.slice(0,128);this._page=0;this._request++;this._loading=false;clearTimeout(this._debounce);this._debounce=setTimeout(()=>this._load(),300);}};
+    this._dialog().addEventListener("close",()=>{this._profileRequest++;this.shadowRoot.querySelector("#profile-content").replaceChildren();});
+  }
+  _filters(){
+    const t=k=>this.t(k), tab=this._tab;
+    let html="";
+    if(tab==="events"||tab==="sources"){
+      html=`<div class="filters"><label class="search">${icon("magnify")}<input id="search" type="search" maxlength="128" value="${esc(this._query)}" placeholder="${esc(t("search"))}" aria-label="${esc(t("search"))}"></label>
+        <label><span>${esc(t("scope"))}</span><select id="scope">${["all","external","local","unknown"].map(k=>this._option(k,k==="external"?t("scope_external"):t(k),this._scope)).join("")}</select></label>
+        <label><span>${esc(t("kind"))}</span><select id="kind">${["all","auth_failure","ban","probe"].map(k=>this._option(k,t(k),this._kind)).join("")}</select></label>
+        ${tab==="sources"?`<label><span>${esc(t("sort"))}</span><select id="sort">${this._option("failures",t("failuresSort"),this._sort)}${this._option("recent",t("recent"),this._sort)}</select></label>`:""}</div>`;
+    }else if(tab==="alerts"){
+      html=`<div class="filters"><label><span>${esc(t("severity"))}</span><select id="severity">${["all","medium","high","critical"].map(k=>this._option(k,t(k),this._severity)).join("")}</select></label></div>`;
+    }
+    this.shadowRoot.querySelector("#filters").innerHTML=html;
+  }
+  _click(e){
+    const button=e.target.closest("button");if(!button)return;
+    const tab=button.dataset.tab, action=button.dataset.action;
+    if(tab&&TABS.includes(tab)){this._selectTab(tab);return;}
+    if(action==="refresh"||action==="retry")this._load();
+    else if(action==="profile")this._openProfile(button.dataset.ip);
+    else if(action==="close")this._closeProfile();
+    else if(action==="previous"||action==="next"){this._page=Math.max(0,this._page+(action==="next"?1:-1));this._load();}
+    else if(action==="all-sources")this._selectTab("sources");
+    else if(action==="all-events")this._selectTab("events");
+  }
+  _selectTab(tab){if(this._tab===tab)return;clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query="";this._scope="all";this._kind="all";this._severity="all";
+    for(const b of this.shadowRoot.querySelectorAll("[data-tab]")){b.classList.toggle("selected",b.dataset.tab===tab);b.setAttribute("aria-pressed",String(b.dataset.tab===tab));}
+    this._filters();this._data=null;this._content().replaceChildren();this._load();
+  }
+  _change(e){const id=e.target.id;if(!["days","scope","kind","sort","severity"].includes(id))return;clearTimeout(this._debounce);this["_"+id]=id==="days"?Number(e.target.value):e.target.value;this._page=0;this._load();}
+  async _load(background=false){
+    if(!this.isConnected||!this._built)return;
+    const content=this._content(),message=this.shadowRoot.querySelector("#message"),token=++this._request;
+    if(!this._hass?.user?.is_admin){this._loading=false;content.setAttribute("aria-busy","false");this._data=null;content.innerHTML=`<div class="empty card">${esc(this.t("access"))}</div>`;this.shadowRoot.querySelector("#header-status").replaceChildren();this.shadowRoot.querySelector("#updated").replaceChildren();message.replaceChildren();return;}
+    this._loading=true;content.setAttribute("aria-busy","true");
+    if(!background)message.innerHTML=`<div class="loading">${esc(this.t("loading"))}</div>`;
+    try{
+      const data=await this._hass.callWS({type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
+      if(token!==this._request||!this.isConnected)return;
+      this._data=data;this._page=data.page??this._page;this._render(data);
+      message.replaceChildren();
+    }catch(error){
+      if(token!==this._request||!this.isConnected)return;
+      this._data=null;content.replaceChildren();this.shadowRoot.querySelector("#header-status").replaceChildren();this.shadowRoot.querySelector("#updated").replaceChildren();
+      message.innerHTML=`<div class="error card">${esc(this.t(error?.code==="unauthorized"?"access":"error"))}<button class="button" data-action="retry">${esc(this.t("retry"))}</button></div>`;
+    }finally{if(token===this._request){this._loading=false;content.setAttribute("aria-busy","false");}}
+  }
+  _render(data){
+    const s=data.status||{};
+    this.shadowRoot.querySelector("#header-status").innerHTML=this._pill(s.logging_ok&&s.history_ok?"active":"inactive");
+    this.shadowRoot.querySelector("#updated").textContent=`${this.t("updated")} ${this.date(data.generated_at,true)}`;
+    let html="";
+    if(data.view==="overview")html=this._overview(data);
+    else if(data.view==="events")html=`<section class="card table-card">${this._eventTable(data.items)}${this._pagination(data)}</section>`;
+    else if(data.view==="sources")html=`<section class="card table-card">${this._sourceTable(data.items)}${this._pagination(data)}</section>`;
+    else if(data.view==="alerts")html=`<section class="card table-card">${this._alertList(data.items)}${this._pagination(data)}<p class="footnote">${esc(this.t("alertNote"))}</p></section>`;
+    this._content().innerHTML=html;
+  }
+  _reasons(items){return (items||[]).map(r=>`<li><span>${esc(this.t(r.code))}</span>${r.code==="combined_burst_distribution"?"":`<strong>${esc(this.n(r.value))}</strong>`}</li>`).join("");}
+  _overview(d){
+    const t=k=>this.t(k),s=d.status||{},a=s.alerts||{},assessment=a.assessment||{},summary=d.summary||{};
+    const risk=a.risk_level||"unknown",reasons=assessment.reasons||[];
+    return `${!s.logging_ok||!s.history_ok||s.dropped>0?`<div class="monitor-warning" role="status">${icon("alert-circle-outline")}${esc(t("monitorWarning"))}</div>`:""}<section class="risk-card ${safeClass(risk)}">
+      <div class="risk-main"><div class="risk-symbol">${icon(risk==="normal"?"shield-check-outline":risk==="unknown"?"shield-question-outline":"shield-alert-outline")}</div><div><div class="small-label">${esc(t("risk"))}</div><h2>${esc(risk==="unknown"?t("riskUnknown"):t(risk))}</h2><p>${esc(t("current"))}: ${esc(this.date(assessment.observed_at))}</p></div></div>
+      <div class="risk-detail">${reasons.length?`<ul class="reasons">${this._reasons(reasons)}</ul>`:`<p>${esc(risk==="unknown"?t("riskUnknown"):t("noIndicators"))}</p>`}<p class="risk-note">${esc(t("riskNote"))}</p></div>
+    </section>
+    <div class="metrics">${[["failures","shield-alert-outline"],["external_sources","ip-network-outline","external"],["bans","shield-lock-outline"],["probes","radar"]].map(([key,i,label])=>`<section class="card metric"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${esc(t(label||key))}</span><strong>${esc(this.n(summary[key]))}</strong></section>`).join("")}</div>
+    <section class="card chart-card"><div class="section-heading"><div><h2>${esc(t("activity"))}</h2><p>${esc(t(d.trend?.bucket_seconds===3600?"hourly":d.trend?.bucket_seconds===86400?"daily":"weekly"))} · ${esc(t("utcBuckets"))}</p></div><div class="legend"><span><i class="swatch failures"></i>${esc(t("failures"))}</span><span><i class="swatch bans"></i>${esc(t("bans"))}</span></div></div>${this._chart(d.trend)}</section>
+    <div class="split"><section class="card table-card"><div class="section-heading"><h2>${esc(t("topSources"))}</h2><button class="text-button" data-action="all-sources">${esc(t("allSources"))} ${icon("chevron-right")}</button></div>${this._sourceTable(d.sources,true)}</section>
+      <section class="card table-card"><div class="section-heading"><h2>${esc(t("recentEvents"))}</h2><button class="text-button" data-action="all-events">${esc(t("allEvents"))} ${icon("chevron-right")}</button></div>${this._eventTable(d.events,true)}</section></div>
+    ${this._status(s)}<p class="footnote">${esc(t("dataNote"))}</p>`;
+  }
+  _chart(trend){
+    const rows=trend?.buckets||[];if(!rows.length||!rows.some(r=>r.failures||r.bans))return `<div class="empty chart-empty">${icon("chart-bar")}${esc(this.t("emptyTrend"))}</div>`;
+    const peak=Math.max(1,...rows.map(r=>Math.max(number(r.failures)||0,number(r.bans)||0)));
+    const max=Math.ceil(peak/4)*4||4;
+    const label=(r)=>{const d=new Date(r.time_utc);return new Intl.DateTimeFormat(this._lang,trend.bucket_seconds===3600?{hour:"2-digit",minute:"2-digit",timeZone:"UTC"}:{month:"short",day:"numeric",timeZone:"UTC"}).format(d);};
+    return `<div class="chart"><div class="y-axis">${[max,max*.75,max*.5,max*.25,0].map(n=>`<span>${esc(this.n(n))}</span>`).join("")}</div><div class="chart-main"><div class="plot">
+      ${rows.map(r=>{const f=number(r.failures)||0,b=number(r.bans)||0;return `<div class="bar-group" title="${esc(label(r)+" · "+this.t("failures")+": "+f+" · "+this.t("bans")+": "+b)}"><div class="bar failures" style="height:${Math.max(0,Math.min(100,f/max*100))}%"></div><div class="bar bans" style="height:${Math.max(0,Math.min(100,b/max*100))}%"></div></div>`;}).join("")}
+      </div><div class="x-axis">${[0,Math.floor((rows.length-1)/2),rows.length-1].map(i=>`<span>${esc(label(rows[i]))}</span>`).join("")}</div></div></div><details class="chart-details"><summary>${esc(this.t("chartData"))}</summary><div class="table-scroll"><table><thead><tr><th>${esc(this.t("date"))} (UTC)</th><th>${esc(this.t("failures"))}</th><th>${esc(this.t("bans"))}</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(this.date(r.time_utc,false,true))}</td><td>${esc(this.n(r.failures))}</td><td>${esc(this.n(r.bans))}</td></tr>`).join("")}</tbody></table></div></details>`;
+  }
+  _country(intelligence){
+    const code=intelligence?.profile?.country_code;if(typeof code!=="string"||!/^([A-Z]{2})$/.test(code))return "—";
+    const flag=String.fromCodePoint(...[...code].map(c=>127397+c.charCodeAt(0)));
+    let name=code;try{name=new Intl.DisplayNames([this._lang],{type:"region"}).of(code)||code;}catch{}
+    return `${flag} ${esc(name)} <span class="muted country-code">${esc(code)}</span>`;
+  }
+  _score(intelligence){
+    const score=number(intelligence?.profile?.abuse_confidence_score);
+    if(score===null)return `<span class="muted">${esc(this.t(intelligence?.status||"not_checked"))}</span>`;
+    const val=Math.max(0,Math.min(100,score)), level=intelligence.status==="stale"?"stale":val>=75?"high":val>=25?"medium":"low";
+    return `<div class="score-wrap"><span class="score ${level}">${esc(this.n(val))}<small>/100</small></span><span class="mini-track"><i class="${level}" style="width:${val}%"></i></span>${intelligence.status==="stale"?`<small class="muted">${esc(this.t("stale"))}</small>`:""}</div>`;
+  }
+  _eventTable(rows=[],compact=false){
+    if(!rows.length)return `<div class="empty">${esc(this.t("noEvents"))}</div>`;
+    const t=k=>this.t(k);
+    return `<div class="table-scroll"><table><thead><tr><th>${esc(t("date"))}</th><th>${esc(t("ip"))}</th><th>${esc(t("event"))}</th>${compact?"":`<th>${esc(t("scope"))}</th><th>${esc(t("path"))}</th><th>${esc(t("client"))}</th>`}</tr></thead><tbody>
+      ${rows.map(e=>`<tr><td class="nowrap">${esc(this.date(e.time_utc))}</td><td>${this._ip(e.ip)}</td><td><span class="event-label ${e.kind==="ban"?"high":e.suspected_probe?"medium":"neutral"}">${icon(e.kind==="ban"?"shield-lock-outline":e.suspected_probe?"radar":"shield-alert-outline")}${esc(t(e.kind==="ban"?"ban":e.suspected_probe?"probe":"auth_failure"))}</span></td>${compact?"":`<td>${this._pill(e.scope,e.scope==="external"?t("scope_external"):t(e.scope))}</td><td class="mono wrap">${esc(e.path)}</td><td>${esc(e.client)}</td>`}</tr>`).join("")}</tbody></table></div>`;
+  }
+  _sourceTable(rows=[],compact=false){
+    if(!rows.length)return `<div class="empty">${esc(this.t("noSources"))}</div>`;const t=k=>this.t(k);
+    return `<div class="table-scroll"><table><thead><tr><th>${esc(t("ip"))}</th><th>${esc(t("country"))}</th><th class="right">${esc(t("failures"))}</th><th>${esc(t("score"))}</th>${compact?"":`<th>${esc(t("bans"))}</th><th>${esc(t("last"))}</th>`}</tr></thead><tbody>${rows.map(s=>`<tr><td>${this._ip(s.ip)}<small class="muted block">${esc(s.scope==="external"?t("scope_external"):t(s.scope))}</small></td><td><span class="country">${this._country(s.intelligence)}</span><small class="muted block truncate" title="${esc(s.intelligence?.profile?.isp)}">${esc(s.intelligence?.profile?.isp)}</small></td><td class="right numeric">${esc(this.n(s.failures))}</td><td>${this._score(s.intelligence)}</td>${compact?"":`<td class="numeric">${esc(this.n(s.bans))}</td><td class="nowrap">${esc(this.date(s.last_seen))}</td>`}</tr>`).join("")}</tbody></table></div>`;
+  }
+  _pagination(d){const t=k=>this.t(k),total=number(d.total)||0,page=number(d.page)||0,pages=Math.max(1,Math.ceil(total/(number(d.page_size)||25)));
+    return `<footer class="pagination"><span>${esc(this.n(total))} ${esc(t("total"))}</span><div><button class="button" data-action="previous" ${page<=0?"disabled":""}>${icon("chevron-left")}${esc(t("previous"))}</button><span>${esc(t("page"))} ${page+1} ${esc(t("of"))} ${pages}</span><button class="button" data-action="next" ${page+1>=pages?"disabled":""}>${esc(t("next"))}${icon("chevron-right")}</button></div></footer>`;}
+  _alertList(rows=[]){
+    if(!rows.length)return `<div class="empty">${esc(this.t("noAlerts"))}</div>`;
+    const channelLabels={event:"eventChannel",persistent:"persistentChannel",notify:"notifyChannel",delivery:"deliveryChannel"};
+    return `<div class="alert-list">${rows.map(a=>`<article class="alert-row"><div class="alert-head"><div class="alert-title">${this._pill(a.severity)}${a.deferred?`<span class="tag">${esc(this.t("deferred"))}</span>`:""}<span class="muted">${esc(this.date(a.attempted_at))}</span></div>${this._pill(a.outcome)}</div><ul class="reasons">${this._reasons(a.reasons)}</ul>${a.deferred?`<p class="muted">${esc(this.t("risk"))}: ${esc(this.t(a.current_severity))}</p>`:""}<div class="channels">${Object.entries(a.channels||{}).map(([k,v])=>`<span class="tag ${v?"active":"failed"}">${icon(v?"check-circle-outline":"alert-circle-outline")}${esc(this.t(channelLabels[k]||k))}: ${esc(this.t(v?"sent":"notSent"))}</span>`).join("")}</div></article>`).join("")}</div>`;
+  }
+  _status(s){
+    const intel=s.intelligence||{},alerts=s.alerts||{},t=k=>this.t(k);
+    const cards=[
+      ["logging","shield-check-outline",s.logging_ok?"active":"inactive",null],
+      ["storage","database-outline",s.history_ok?"active":"inactive",`${t("dropped")}: ${this.n(s.dropped)}`],
+      ["intelligence","radar",intel.status||"unknown",`${t("budget")}: ${this.n(intel.requests_today)} / ${this.n(intel.daily_limit)} · ${t("cached")}: ${this.n(intel.cached_profiles)}`],
+      ["notifications","bell-outline",alerts.status||"unknown",`${t("alertAttempts")}: ${this.n(alerts.attempts_24h)} / 24 h`],
+    ];
+    return `<section class="card status-card"><div class="section-heading"><h2>${esc(t("monitoring"))}</h2><a class="text-button" href="/config/integrations">${esc(t("settings"))} ${icon("chevron-right")}</a></div><div class="status-grid">${cards.map(([label,i,state,detail])=>`<div class="status-item"><div>${icon(i)}<strong>${esc(t(label))}</strong></div>${this._pill(state)}${detail?`<small class="muted">${esc(detail)}</small>`:""}</div>`).join("")}</div></section>`;
+  }
+  _closeProfile(){if(this._dialog()?.open)this._dialog().close();}
+  async _openProfile(ip){
+    if(!ip||!this._hass?.user?.is_admin)return;
+    const dialog=this._dialog(),container=this.shadowRoot.querySelector("#profile-content"),token=++this._profileRequest;
+    this.shadowRoot.querySelector("#profile-title").textContent=ip;container.innerHTML=`<div class="empty">${esc(this.t("loading"))}</div>`;
+    if(!dialog.open)dialog.showModal();
+    try{
+      const d=await this._hass.callWS({type:COMMAND,view:"profile",days:this._days,ip});
+      if(token!==this._profileRequest||!dialog.open||!this.isConnected)return;
+      container.innerHTML=this._profile(d);
+    }catch{if(token===this._profileRequest&&dialog.open)container.innerHTML=`<div class="empty">${esc(this.t("error"))}</div>`;}
+  }
+  _profile(d){
+    const s=d.source,t=k=>this.t(k);if(!s)return `<div class="empty">${esc(t("profileMissing"))}</div>`;
+    const intel=s.intelligence||{},p=intel.profile||{},yn=v=>v===true?t("yes"):v===false?t("no"):"—";
+    const field=(k,v,raw=false)=>`<div><dt>${esc(t(k))}</dt><dd>${raw?v:esc(v)}</dd></div>`;
+    const group=(title,rows)=>`<section class="detail-section"><h3>${esc(t(title))}</h3>${rows.length?`<ul class="detail-list">${rows.map(r=>`<li><span>${esc(r.value)}</span><strong>${esc(this.n(r.count))}</strong></li>`).join("")}</ul>`:`<div class="empty">—</div>`}</section>`;
+    return `<div class="profile-top"><div><span class="small-label">${esc(t("score"))}</span>${this._score(intel)}<p class="footnote">${esc(t("scoreNote"))}</p></div><div>${this._pill(intel.status||"not_checked")}<strong class="profile-country">${this._country(intel)}</strong><small class="muted block">${esc(t("checked"))}: ${esc(this.date(intel.checked_at))}</small></div></div>
+       <section class="detail-section"><h3>${esc(t("timeRange"))}</h3><dl class="detail-grid">${field("observed",this.n(s.events))}${field("failures",this.n(s.failures))}${field("bans",this.n(s.bans))}${field("probes",this.n(s.probes))}${field("first",this.date(s.first_seen))}${field("last",this.date(s.last_seen))}</dl></section>
+       <section class="detail-section"><h3>${esc(t("network"))}</h3><dl class="detail-grid">${field("isp",p.isp)}${field("usage",p.usage_type)}${field("domain",p.domain)}${field("tor",yn(p.is_tor))}${field("whitelisted",yn(p.is_whitelisted))}${field("provider",p.provider)}${field("reports",this.n(p.total_reports))}${field("reporters",this.n(p.distinct_reporters))}${field("lastReport",this.date(p.last_reported_at))}${field("hostnames",(Array.isArray(p.hostnames)?p.hostnames.join(", "):null))}</dl></section>
+       <div class="profile-groups">${group("paths",d.paths||[])}${group("clients",d.clients||[])}</div><section class="detail-section"><h3>${esc(t("recentEvents"))}</h3><ul class="detail-list">${(d.events||[]).map(e=>`<li><span>${esc(this.date(e.time_utc))} · ${esc(t(e.kind==="ban"?"ban":e.suspected_probe?"probe":"auth_failure"))}<small class="block muted mono">${esc(e.path)}</small></span><span class="muted">${esc(e.client)}</span></li>`).join("")}</ul></section><p class="footnote">${esc(t("profileNote"))}</p>`;
+  }
+}
+if(!customElements.get("ha-vantage-point-panel"))customElements.define("ha-vantage-point-panel",VantagePointPanel);

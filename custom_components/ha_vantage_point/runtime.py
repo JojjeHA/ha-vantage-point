@@ -21,6 +21,7 @@ from .ip_intelligence import (
 from .monitor import Monitor
 from .security_alerts import AlertSettings, AlertWorker
 from .security_history import DB_NAME, SecurityHistory
+from .watchdog import hooks_ready
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -140,6 +141,33 @@ class Runtime:
             )
             result["ip_intelligence"] = self.intelligence.snapshot()
             result["security_alerts"] = self.alerts.snapshot()
+            return result
+
+    async def async_dashboard(self, query):
+        """Return the read-only dashboard snapshot; no alerts or lookups are triggered."""
+        async with self.lock:
+            if not self.active:
+                raise HomeAssistantError("HA Vantage Point is not loaded")
+            if not await self._flush_history():
+                raise HomeAssistantError("Checkpoint Charlie history is unavailable")
+            try:
+                result = await self.hass.async_add_executor_job(
+                    self.history.dashboard, query
+                )
+            except (OSError, sqlite3.Error) as err:
+                self.monitor.set_history_stats(None)
+                raise HomeAssistantError(
+                    "Checkpoint Charlie history is unavailable"
+                ) from err
+            result["status"] = {
+                "history_ok": bool(
+                    self.monitor.history_value("security_history_status")
+                ),
+                "logging_ok": hooks_ready(self.monitor),
+                "dropped": self.monitor.history_value("security_history_dropped"),
+                "intelligence": self.intelligence.snapshot(),
+                "alerts": self.alerts.snapshot(),
+            }
             return result
 
     async def async_close(self):

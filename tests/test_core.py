@@ -25,6 +25,7 @@ def test_core(tmp_path):
 
 async def lifecycle(tmp_path):
     hass = HomeAssistant(str(tmp_path))
+    hass.http = SimpleNamespace(async_register_static_paths=AsyncMock())
     hass.config_entries = Mock()
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
@@ -212,6 +213,7 @@ def test_enabled_intelligence_lifecycle(tmp_path):
 
     async def exercise():
         hass = HomeAssistant(str(tmp_path))
+        hass.http = SimpleNamespace(async_register_static_paths=AsyncMock())
         hass.config_entries = Mock()
         hass.config_entries.async_forward_entry_setups = AsyncMock()
         hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
@@ -338,6 +340,7 @@ def test_security_alert_lifecycle(tmp_path):
 
     async def exercise():
         hass = HomeAssistant(str(tmp_path))
+        hass.http = SimpleNamespace(async_register_static_paths=AsyncMock())
         hass.config_entries = Mock()
         hass.config_entries.async_forward_entry_setups = AsyncMock()
         hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
@@ -467,5 +470,81 @@ def test_notify_entity_without_title_support(tmp_path):
         )
         assert result["notify"] is False
         assert len(calls) == 1
+
+    asyncio.run(exercise())
+
+
+def test_dashboard_admin_endpoint_and_panel(tmp_path):
+    import voluptuous as vol
+    from homeassistant.components.frontend import DATA_PANELS
+
+    from custom_components.ha_vantage_point.dashboard import (
+        PANEL_PATH,
+        WS_COMMAND,
+        websocket_dashboard,
+    )
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        hass.http = SimpleNamespace(async_register_static_paths=AsyncMock())
+        hass.config_entries = Mock()
+        hass.config_entries.async_forward_entry_setups = AsyncMock()
+        hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+        assert await integration.async_setup(hass, {})
+        paths = hass.http.async_register_static_paths.call_args.args[0]
+        assert len(paths) == 3
+        assert all(Path(path.path).is_file() for path in paths)
+        cleanup = []
+        entry = SimpleNamespace(
+            entry_id="test", options={}, async_on_unload=cleanup.append
+        )
+        assert await integration.async_setup_entry(hass, entry)
+        assert hass.data[DATA_PANELS][PANEL_PATH].require_admin
+        assert (
+            hass.data[DATA_PANELS][PANEL_PATH].config["_panel_custom"]["name"]
+            == "ha-vantage-point-panel"
+        )
+        logging.getLogger(LOGGER).warning(
+            "Login attempt or request with invalid authentication from client "
+            "(8.8.8.8). Requested URL: '/api/config?token=SECRET'. (curl/1)"
+        )
+        msg = websocket_dashboard._ws_schema({"type": WS_COMMAND, "id": 1})
+        for user in [None, SimpleNamespace(is_admin=False)]:
+            with pytest.raises(Unauthorized):
+                websocket_dashboard(hass, SimpleNamespace(user=user), msg)
+        for invalid in [{"days": 91}, {"view": "invalid"}, {"page": 2001}, {"ip": "x"}]:
+            with pytest.raises(vol.Invalid):
+                websocket_dashboard._ws_schema({"type": WS_COMMAND, "id": 1, **invalid})
+
+        async def query(**kwargs):
+            completed = asyncio.Event()
+            conn = Mock()
+            conn.user = SimpleNamespace(is_admin=True)
+            conn.send_result.side_effect = lambda *_: completed.set()
+            conn.send_error.side_effect = lambda *_: completed.set()
+            conn.async_handle_exception.side_effect = lambda *_: completed.set()
+            websocket_dashboard(
+                hass,
+                conn,
+                websocket_dashboard._ws_schema({"id": 2, "type": WS_COMMAND, **kwargs}),
+            )
+            await asyncio.wait_for(completed.wait(), 3)
+            assert not conn.async_handle_exception.called
+            return conn
+
+        conn = await query(view="overview")
+        assert conn.send_result.call_args.args[1]["summary"]["failures"] == 1
+        data = (await query(view="profile", ip="8.8.8.8")).send_result.call_args.args[1]
+        assert data["source"]["ip"] == "8.8.8.8"
+        assert data["events"][0]["path"] == "/api/config"
+        assert "SECRET" not in repr(data)
+        assert (await query(view="profile")).send_error.call_args.args[
+            1
+        ] == "invalid_format"
+        assert await integration.async_unload_entry(hass, entry)
+        for unsub in cleanup:
+            unsub()
+        assert PANEL_PATH not in hass.data[DATA_PANELS]
+        assert (await query()).send_error.call_args.args[1] == "not_loaded"
 
     asyncio.run(exercise())

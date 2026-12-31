@@ -1,0 +1,105 @@
+"""Register the local HA panel and its server-enforced admin websocket endpoint."""
+
+from pathlib import Path
+
+import voluptuous as vol
+from homeassistant.components import frontend, websocket_api
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.exceptions import HomeAssistantError
+
+from .checkpoint_charlie import normalized_address
+from .const import DOMAIN
+from .dashboard_data import KINDS, MAX_PAGE, SCOPES, SEVERITIES, SORTS, VIEWS
+
+PANEL_PATH = "ha-vantage-point"
+ASSET_PATH = "/ha_vantage_point_assets"
+ELEMENT_NAME = "ha-vantage-point-panel"
+WS_COMMAND = f"{DOMAIN}/security_dashboard"
+
+
+def _valid_ip(value):
+    try:
+        return str(normalized_address(value))
+    except ValueError as err:
+        raise vol.Invalid("Invalid IP address") from err
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_COMMAND,
+        vol.Optional("view", default="overview"): vol.In(VIEWS),
+        vol.Optional("days", default=7): vol.All(int, vol.Range(min=1, max=90)),
+        vol.Optional("page", default=0): vol.All(int, vol.Range(min=0, max=MAX_PAGE)),
+        vol.Optional("scope", default="all"): vol.In(SCOPES),
+        vol.Optional("kind", default="all"): vol.In(KINDS),
+        vol.Optional("search", default=""): vol.All(str, vol.Length(max=128)),
+        vol.Optional("severity", default="all"): vol.In(SEVERITIES),
+        vol.Optional("sort", default="failures"): vol.In(SORTS),
+        vol.Optional("ip"): vol.All(str, _valid_ip),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_dashboard(hass, connection, msg):
+    """No history, source details or settings are returned to non-admin clients."""
+    runtime = hass.data.get(DOMAIN)
+    if runtime is None:
+        connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
+        return
+    if msg["view"] == "profile" and not msg.get("ip"):
+        connection.send_error(msg["id"], "invalid_format", "IP address required")
+        return
+    query = {key: value for key, value in msg.items() if key not in ("id", "type")}
+    try:
+        result = await runtime.async_dashboard(query)
+    except HomeAssistantError:
+        connection.send_error(
+            msg["id"], "unavailable", "Security history is unavailable"
+        )
+        return
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_format", "Invalid dashboard query")
+        return
+    connection.send_result(msg["id"], result)
+
+
+async def async_setup_dashboard(hass):
+    """Expose only bundled static frontend assets; no data is served statically."""
+    root = Path(__file__).parent
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(
+                f"{ASSET_PATH}/panel.js", str(root / "frontend" / "panel.js"), False
+            ),
+            StaticPathConfig(
+                f"{ASSET_PATH}/panel.css", str(root / "frontend" / "panel.css"), False
+            ),
+            StaticPathConfig(
+                f"{ASSET_PATH}/icon.png", str(root / "brand" / "icon.png"), False
+            ),
+        ]
+    )
+    websocket_api.async_register_command(hass, websocket_dashboard)
+
+
+def register_panel(hass):
+    frontend.async_register_built_in_panel(
+        hass,
+        component_name="custom",
+        sidebar_title="HA Vantage Point",
+        sidebar_icon="mdi:radar",
+        frontend_url_path=PANEL_PATH,
+        require_admin=True,
+        config={
+            "_panel_custom": {
+                "name": ELEMENT_NAME,
+                "module_url": f"{ASSET_PATH}/panel.js",
+                "embed_iframe": False,
+                "trust_external": False,
+            }
+        },
+    )
+
+
+def remove_panel(hass):
+    frontend.async_remove_panel(hass, PANEL_PATH, warn_if_unknown=False)

@@ -4,7 +4,7 @@
 
 [![Validate](https://github.com/JojjeHA/ha-vantage-point/actions/workflows/validate.yml/badge.svg)](https://github.com/JojjeHA/ha-vantage-point/actions/workflows/validate.yml)
 
-A local monitoring integration for Home Assistant. The current development build exposes twenty sensors on one device. Use the counts to see whether rejected requests, automation starts or logged errors are increasing.
+A local monitoring integration for Home Assistant. The current development build exposes twenty sensors on one device and a dedicated administrator security dashboard. Use the counts to see whether rejected requests, automation starts or logged errors are increasing.
 
 | Module | What the first beta measures |
 | --- | --- |
@@ -111,6 +111,23 @@ mode: queued
 ```
 
 Four new sensors expose current risk, active risk indicator count, alert attempts in the last 24 hours and alert delivery status. The administrator-only `security_history` action also returns the latest global risk assessment, delivery status and bounded recent alert history. These global fields are not filtered by the optional IP filter. Viewing a report does not send an alert.
+
+## Security Dashboard
+
+After installation or an update and restart, administrators can open **HA Vantage Point** directly from the Home Assistant sidebar. If you have customized your sidebar, check whether the panel is hidden. No dashboard YAML, extra card, external JavaScript, or second integration is required.
+
+Checkpoint Charlie includes four views:
+
+- **Overview:** latest risk assessment and contributing indicators, authentication failures, unique external sources with failures, observed bans, suspected probes, activity chart, most active sources, recent events, and monitoring status.
+- **Events:** searchable event history with local/external/unknown and event-type filters, sanitized paths, client families, and time.
+- **IP sources:** grouped observations, optional country/ISP and AbuseIPDB score, stale-profile indication, sorting by failures or recency. Select an IP to open its profile with first/last observation, provider details, observed paths and client families, and recent events.
+- **Alerts:** severity-filtered, grouped alert attempts with risk reasons, deferred summaries and dispatch/channel outcomes.
+
+Choose the past 24 hours, 7, 30 or 90 days. The risk indicator always describes the latest short-window assessment, independently of the selected history period. The activity chart uses UTC buckets (hourly, daily or seven-day intervals); event timestamps use Home Assistant's configured time zone where available. Tables paginate 25 rows at a time and search the retained database on the server. Search matches literal IP, path, client, ISP/profile text or country code. History is still subject to the 90-day/50,000-event limits. The panel reflects the latest observations approximately every 60 seconds while visible, and can be manually refreshed.
+
+The panel follows Home Assistant's light/dark theme and supports English and Swedish (English fallback). Navigation, chart data and IP details are available on desktop and mobile layouts; wide detailed tables can scroll horizontally. The dashboard reads existing history and cached profiles, does not initiate provider checks or send alerts, and does not change firewall rules. A displayed country is a network hint rather than an attacker's location. Settings remain in the integration's **Configure** menu.
+
+The panel and its websocket command are both restricted to administrators; static assets contain only interface code, styles and branding. No history is persisted by the panel in browser storage. The existing admin-only history action remains available.
 
 ## Privacy
 

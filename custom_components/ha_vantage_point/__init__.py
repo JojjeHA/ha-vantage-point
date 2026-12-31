@@ -14,6 +14,7 @@ from homeassistant.helpers.storage import Store
 from .automation_monitor import subscribe
 from .checkpoint_charlie import normalized_address
 from .const import DOMAIN
+from .dashboard import async_setup_dashboard, register_panel, remove_panel
 from .runtime import Runtime
 from .security_history import DB_NAME, REPORT_LIMIT, RETENTION_DAYS, SecurityHistory
 
@@ -60,6 +61,7 @@ async def async_setup(hass, config):
         ),
         supports_response=SupportsResponse.ONLY,
     )
+    await async_setup_dashboard(hass)
     return True
 
 
@@ -82,6 +84,7 @@ async def async_setup_entry(hass, entry):
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, runtime.async_stop)
     )
+    register_panel(hass)
     runtime._schedule_intelligence()
     runtime._schedule_alerts()
     return True
@@ -93,6 +96,7 @@ async def async_unload_entry(hass, entry):
         return False
     runtime = entry.runtime_data
     hass.data.pop(DOMAIN, None)
+    remove_panel(hass)
     root = logging.getLogger()
     root.removeHandler(runtime.monitor)
     await runtime.async_close()
