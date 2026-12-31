@@ -123,7 +123,7 @@
     "step": {
       "ip_intelligence": {
         "title": "IP Intelligence",
-        "description": "Aktivera frivilliga AbuseIPDB-uppslag för observerade publika IP-adresser från de senaste 24 timmarna. Endast IP-adress och uppslagsparametrar skickas. Inga missbruksrapporter skickas. Lämna nyckelfältet tomt för att behålla nuvarande nyckel när funktionen är aktiv. Vid inaktivering tas nyckeln bort men cachade profiler behålls. Nyckeln sparas i Home Assistants konfigurationslagring. Dagsgränsen räknar alla försök och återställs vid midnatt UTC. [Skapa ett kostnadsfritt konto](https://www.abuseipdb.com/register) och välj API → Create Key.",
+        "description": "Aktivera frivilliga AbuseIPDB-uppslag för observerade publika IP-adresser från de senaste 24 timmarna. Endast IP-adress och uppslagsparametrar skickas. Inga missbruksrapporter skickas. Lämna nyckelfältet tomt för att behålla nuvarande nyckel när funktionen är aktiv. Vid inaktivering tas nyckeln bort men cachade profiler behålls. Nyckeln sparas i Home Assistants konfigurationslagring. Dagsgränsen räknar alla försök och återställs vid midnatt UTC. [Skapa ett kostnadsfritt konto]({registration_url}) och välj API → Create Key.",
         "data": {
           "ip_intelligence_enabled": "Aktivera AbuseIPDB-uppslag",
           "abuseipdb_api_key": "AbuseIPDB API-nyckel",

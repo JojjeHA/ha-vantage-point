@@ -87,6 +87,9 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
 
         return self.async_show_form(
             step_id="ip_intelligence",
+            description_placeholders={
+                "registration_url": "https://www.abuseipdb.com/register"
+            },
             data_schema=vol.Schema(
                 {
                     vol.Required(INTEL_ENABLED, default=enabled): bool,

@@ -184,6 +184,23 @@ def test_options_flow():
             return_value=entry,
         ):
             form = await flow.async_step_ip_intelligence()
+            import json
+
+            component = Path(config_flow.__file__).parent
+            for name in (
+                "strings.json",
+                "translations/en.json",
+                "translations/sv.json",
+            ):
+                translations = json.loads(
+                    (component / name).read_text(encoding="utf-8")
+                )
+                description = translations["options"]["step"]["ip_intelligence"][
+                    "description"
+                ]
+                assert "https://" not in description
+                rendered = description.format(**form["description_placeholders"])
+                assert "](https://www.abuseipdb.com/register)" in rendered
             assert "saved-key" not in repr(form["data_schema"])
             result = await flow.async_step_ip_intelligence(
                 {INTEL_ENABLED: True, INTEL_DAILY_LIMIT: 100}
