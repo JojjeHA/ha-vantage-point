@@ -11,6 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from .abuseipdb import AbuseIPDB
 from .alert_delivery import AlertDelivery
+from .automation_alerts import AutomationAlerts
 from .automation_monitor import AutomationMonitor
 from .const import DOMAIN, INTEL_API_KEY, INTEL_DAILY_LIMIT, INTEL_ENABLED
 from .ip_intelligence import (
@@ -66,6 +67,9 @@ class Runtime:
             lambda: dt_util.now().time(),
         )
         self.alert_task = None
+        self.auto_alerts = AutomationAlerts(
+            options, self.automations, self.delivery, lambda: dt_util.now().time()
+        )
 
     @classmethod
     async def async_create(cls, hass, options):
@@ -119,7 +123,10 @@ class Runtime:
     async def async_persist(self, _event=None, *, schedule_lookup=True):
         async with self.lock:
             if self.active:
-                if await self._persist():
+                history_ok = await self._persist()
+                if schedule_lookup:
+                    self.auto_alerts.schedule()
+                if history_ok:
                     if schedule_lookup:
                         self._schedule_intelligence()
                         self._schedule_alerts()
@@ -152,7 +159,9 @@ class Runtime:
             result["security_alerts"] = self.alerts.snapshot()
             return result
 
-    async def async_test_notification(self, severity, *, preview=None):
+    async def async_test_notification(
+        self, severity, *, preview=None, automation=False
+    ):
         if not self.active:
             return "unavailable"
         now = asyncio.get_running_loop().time()
@@ -161,6 +170,8 @@ class Runtime:
         self.test_busy = True
         self.next_test = now + 5
         try:
+            if automation:
+                return await self.auto_alerts.send(severity=severity)
             if preview is not None:
                 return await self.delivery.async_preview(
                     preview, severity, self.alerts.local_time()
@@ -202,7 +213,7 @@ class Runtime:
             self.automations.stop()
             self.intelligence.stop()
             self.alerts.stop()
-            for task in (self.intel_task, self.alert_task):
+            for task in (self.intel_task, self.alert_task, self.auto_alerts.task):
                 if task is not None:
                     try:
                         await asyncio.shield(task)

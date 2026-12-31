@@ -35,6 +35,19 @@ The module starts observing when this version loads. It observes automations wit
 | Inactivity | Select 30 or 90 days of accumulated enabled observation time since the last start or reset. This threshold is independent of the chart period. The list starts empty. |
 | Exceptions | Search active per-automation rules, see the expiration time and restore one default at a time. |
 
+### Automation notifications
+
+1. In **Settings → Devices & services → HA Vantage Point → Configure → Security alerts**, check the shared destinations, language and quiet hours. For a YAML notify group such as `notify.notify_johannes`, use the legacy action field and leave the entity selector empty. A persistent notification appears only in Home Assistant. Changing shared settings affects both modules.
+2. Open **Configure → Automation notifications**. Delivery is off by default and has its own switch. You can leave security delivery off. Choose any combination of execution errors, possible loops, possible conflicts and crossings of 30 or 90 observed inactive days. The three finding types are preselected. Inactivity notifications are optional and only fire on a new threshold crossing.
+3. Pick the minimum time between summaries (5–1440 minutes, default 30). On its minute cycle the monitor combines new observations into a single summary with counts only. No automation names, entity IDs, raw errors or action data are included. Use **Findings** and **Inactivity** in the administrator dashboard for details.
+4. Save, then open **Automation Monitor → Overview**. Choose **Medium** or **High** and press **Send test notification**. All configured recipients receive the test. Listen on the receiving phone. A test does not consume the delivery interval, introduce findings or flush pending notices. A successful service call confirms acceptance by Home Assistant only.
+
+The shared quiet window defaults to 22:00–07:30 local time. Real notices wait until quiet hours and the interval have ended. Tests during quiet hours are skipped. Automation Monitor never uses the security bypass or requests an iOS critical alert. Summaries containing execution errors use the High sound and all others use Medium. Custom sounds and Android channels require a compatible legacy notify action. Phone settings can affect playback.
+
+Pending observations and the last delivery attempt survive restarts. Pending observations expire after 24 hours. Acknowledging a finding, clearing it or ignoring its check removes pending alerts for that finding before reservation. Existing history is not replayed. Disabling delivery drops the queue. Each summary is reserved before delivery to avoid duplicates. A failed or interrupted delivery is not automatically retried. The status shows the most recent attempt in this session or the current delivery restriction. Security alerts keep separate delivery state.
+
+Dashboard times follow the profile's 12/24-hour preference. Chart time buckets stay in UTC.
+
 ### Individual monitoring rules
 
 Under **Automations → Configure monitoring**, select one check, choose the setting and duration, then press **Apply**. The first duration is 24 hours. Other choices are 7 days, 30 days or permanent. Each save replaces only that check for the selected entity ID. Rules are local to this installation, shared by administrators and reloaded after restart. Time away counts toward expiration. Temporary rules return to the integration defaults. Permanent rules follow the entity ID even if reused. Remove obsolete rules from **Exceptions**.

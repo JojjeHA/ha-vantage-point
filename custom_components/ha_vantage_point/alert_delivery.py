@@ -112,7 +112,7 @@ class AlertDelivery:
             return True
         except Exception:
             # Never include payloads or details of downstream notifier exceptions.
-            _LOGGER.warning("Checkpoint Charlie notification action failed")
+            _LOGGER.warning("HA Vantage Point notification action failed")
             return False
 
     async def async_deliver(self, alert):
@@ -201,7 +201,16 @@ class AlertDelivery:
             return "accepted" if "notify" in channels else "persistent_only"
         return "partial" if any(channels.values()) else "failed"
 
-    async def _send(self, title, message, severity, deferred, *, test=False):
+    async def _send(
+        self,
+        title,
+        message,
+        severity,
+        deferred,
+        *,
+        test=False,
+        notification_id=NOTIFICATION_ID,
+    ):
         settings = self.settings
         channels = {}
         if settings.persistent:
@@ -211,7 +220,7 @@ class AlertDelivery:
                 {
                     "title": title,
                     "message": message,
-                    "notification_id": NOTIFICATION_ID + ("_test" if test else ""),
+                    "notification_id": notification_id + ("_test" if test else ""),
                 },
             )
         if settings.notify_entity:

@@ -1054,3 +1054,59 @@ def test_custom_burst_and_selective_conflict():
     a.command("b", "switch", "turn_off", "switch.a", 5)
     a.command("test", "switch", "turn_on", "switch.a", 6)
     assert not any(row[3] == "conflict" for row in a.pending)
+
+
+def test_digest_queue_and_cooldown(tmp_path):
+    mod = _automation_data()
+    now = 10000000
+    path = tmp_path / "notify.db"
+    db = mod.AutomationHistory(path)
+    key = "automation.meshcore"
+
+    def row(identifier, kind):
+        return (identifier, now, key, kind, None, None, None)
+
+    db.write([row("past", "error")], {key}, set(), now)
+    db.notice_kinds = {"error", "burst"}
+    db.write(
+        [row("a", "error"), row("b", "burst"), row("c", "burst"), row("d", "conflict")],
+        {key},
+        set(),
+        now,
+    )
+    db.manage("ack", "b")
+    assert db.reserve_digest(now, 30) == {"burst": 1, "error": 1}
+    db.write([row("e", "error")], {key}, set(), now)
+    reload = mod.AutomationHistory(path)
+    reload.notice_kinds = db.notice_kinds
+    assert reload.reserve_digest(now + 1799, 30) is None
+    assert reload.reserve_digest(now + 1800, 30) == {"error": 1}
+    assert reload.reserve_digest(now + 3600, 30) is None
+    reload.write([row("f", "burst")], {key}, set(), now + 3700)
+    reload.change_rule(key, "burst", 0, 1, now + 3700)
+    assert not reload.reserve_digest(now + 3700, 30)
+    reload.write([row("g", "error")], {key}, set(), now + 3800)
+    reload.manage("clear", key)
+    assert not reload.reserve_digest(now + 3800, 30)
+    reload.write([row("h", "error")], {key}, set(), now + 3900)
+    assert not reload.reserve_digest(now + mod.DAY + 1, 30)
+
+
+@pytest.mark.parametrize("days", [30, 90])
+def test_inactivity_notification_once(tmp_path, days):
+    import sqlite3
+
+    mod = _automation_data()
+    now = 10000000
+    path = tmp_path / "idle.db"
+    db = mod.AutomationHistory(path)
+    key = "automation.porch"
+    db.notice_kinds = {"idle30", "idle90"}
+    db.write([], {key}, set(), now)
+    with sqlite3.connect(path) as con:
+        con.execute("UPDATE coverage SET seconds=?", (days * mod.DAY - 30,))
+    db.write([], {key}, set(), now + 60)
+    db.write([], {key}, set(), now + 90)
+    assert db.reserve_digest(now + 90, 5) == {f"idle{days}": 1}
+    db.write([], {key}, set(), now + 120)
+    assert db.reserve_digest(now + 500, 5) is None

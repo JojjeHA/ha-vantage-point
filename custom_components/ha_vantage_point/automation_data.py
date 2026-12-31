@@ -164,6 +164,8 @@ class AutomationHistory:
         self.path = Path(path)
         self.previous = None
         self.previous_enabled = set()
+        self.notice_kinds = set()
+        self.notice_excluded = set()
 
     def write(self, rows, enabled, resets, now):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -190,6 +192,36 @@ class AutomationHistory:
             db.execute("CREATE TABLE IF NOT EXISTS acknowledged(id TEXT PRIMARY KEY)")
             db.execute("""CREATE TRIGGER IF NOT EXISTS drop_ack AFTER DELETE ON activity
                 BEGIN DELETE FROM acknowledged WHERE id=OLD.id; END""")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY, entity TEXT, kind TEXT, ts REAL)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS delivery(id INTEGER PRIMARY KEY, last REAL)"
+            )
+            db.execute("""CREATE TRIGGER IF NOT EXISTS forget_notice AFTER DELETE ON activity
+                BEGIN DELETE FROM notices WHERE id=OLD.id; END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS cancel_notice AFTER INSERT ON acknowledged
+                BEGIN DELETE FROM notices WHERE id=NEW.id; END""")
+            if self.notice_kinds:
+                db.executemany(
+                    "INSERT OR IGNORE INTO notices VALUES(?,?,?,?)",
+                    [
+                        (r[0], r[2], r[3], r[1])
+                        for r in rows
+                        if r[3] in self.notice_kinds
+                    ],
+                )
+                db.execute("DELETE FROM notices WHERE ts<?", (now - DAY,))
+                db.executemany(
+                    "DELETE FROM notices WHERE kind=?",
+                    [
+                        (k,)
+                        for k in {"error", "burst", "conflict", "idle30", "idle90"}
+                        - self.notice_kinds
+                    ],
+                )
+            else:
+                db.execute("DELETE FROM notices")
             db.executemany("INSERT OR IGNORE INTO activity VALUES(?,?,?,?,?,?,?)", rows)
             db.execute("DELETE FROM activity WHERE ts<?", (now - 90 * DAY,))
             cutoff = db.execute(
@@ -218,18 +250,57 @@ class AutomationHistory:
                     and key not in last
                 ):
                     value = old[key] + (elapsed if key in self.previous_enabled else 0)
+                for days in (30, 90):
+                    kind = f"idle{days}"
+                    if (
+                        kind in self.notice_kinds
+                        and old.get(key, 0) < days * DAY <= value
+                    ):
+                        db.execute(
+                            """INSERT INTO notices SELECT ?,?,?,? WHERE NOT EXISTS
+                            (SELECT 1 FROM rules WHERE entity=? AND feature='inactivity')""",
+                            (uuid4().hex, key, kind, now, key),
+                        )
                 db.execute(
                     """INSERT INTO coverage VALUES(?,?,?,?) ON CONFLICT(entity)
                   DO UPDATE SET seconds=excluded.seconds,last_start=COALESCE(excluded.last_start,coverage.last_start),touched=excluded.touched""",
                     (key, value, last.get(key), now),
                 )
             db.execute("DELETE FROM coverage WHERE touched<?", (now - 90 * DAY,))
+            if self.notice_kinds:
+                db.execute("""DELETE FROM notices WHERE kind IN ('idle30','idle90') AND NOT EXISTS
+                  (SELECT 1 FROM coverage c WHERE c.entity=notices.entity AND c.seconds>=CASE notices.kind WHEN 'idle30' THEN 2592000 ELSE 7776000 END)""")
             active = {
                 (k, f): (v, e) for k, f, v, e in db.execute("SELECT * FROM rules")
             }
         self.previous = now
         self.previous_enabled = enabled
         return active
+
+    def reserve_digest(self, now, cooldown):
+        """Reserve once before sending. No replay of historical dashboard rows."""
+        with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            last = db.execute("SELECT last FROM delivery WHERE id=1").fetchone()
+            if last and 0 <= now - last[0] < cooldown * 60:
+                return None
+            batch = {}
+            for key, kind, other, count in db.execute(
+                """SELECT n.entity,n.kind,a.other,count(*) FROM notices n
+                LEFT JOIN activity a ON a.id=n.id WHERE n.ts>=? GROUP BY n.entity,n.kind,a.other""",
+                (now - DAY,),
+            ):
+                if (
+                    kind not in self.notice_kinds
+                    or key in self.notice_excluded
+                    or other in self.notice_excluded
+                ):
+                    continue
+                batch[kind] = batch.get(kind, 0) + count
+            db.execute("DELETE FROM notices")
+            if batch:
+                db.execute("INSERT OR REPLACE INTO delivery VALUES(1,?)", (now,))
+            return batch or None
 
     def change_rule(self, entity, feature, value, duration, now):
         bounds = {
@@ -260,6 +331,22 @@ class AutomationHistory:
                     "INSERT OR REPLACE INTO rules VALUES(?,?,?,?)",
                     (entity, feature, value, expires),
                 )
+            if value == 0:
+                if feature == "inactivity":
+                    db.execute(
+                        "DELETE FROM notices WHERE entity=? AND kind IN ('idle30','idle90')",
+                        (entity,),
+                    )
+                else:
+                    db.execute(
+                        "DELETE FROM notices WHERE entity=? AND kind=?",
+                        (entity, feature),
+                    )
+                    if feature == "conflict":
+                        db.execute(
+                            "DELETE FROM notices WHERE id IN (SELECT id FROM activity WHERE other=?)",
+                            (entity,),
+                        )
         return value, expires
 
     def manage(self, action, key):
@@ -269,6 +356,7 @@ class AutomationHistory:
                 count = db.execute(
                     "DELETE FROM activity WHERE entity=? OR other=?", (key, key)
                 ).rowcount
+                db.execute("DELETE FROM notices WHERE entity=?", (key,))
                 db.execute("DELETE FROM coverage WHERE entity=?", (key,))
                 return count
             if action == "ack":
