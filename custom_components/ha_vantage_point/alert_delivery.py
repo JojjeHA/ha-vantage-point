@@ -5,6 +5,8 @@ import logging
 
 from homeassistant.const import STATE_UNAVAILABLE
 
+from .notification_sounds import LEVELS as TEST_LEVELS
+from .notification_sounds import SoundSettings
 from .security_alerts import ALERT_EVENT
 
 _LOGGER = logging.getLogger(__name__)
@@ -94,7 +96,8 @@ def format_notice(alert, language):
 
 
 class AlertDelivery:
-    def __init__(self, hass, settings):
+    def __init__(self, hass, settings, sounds=None):
+        self.sounds = sounds or SoundSettings()
         self.hass = hass
         self.settings = settings
 
@@ -136,6 +139,41 @@ class AlertDelivery:
                 "message": message,
             },
         )
+        channels.update(
+            await self._send(title, message, alert["severity"], alert["deferred"])
+        )
+        return channels
+
+    async def async_test(self, severity, local_time):
+        """Use saved destinations without touching the event bus, cooldown or history."""
+        settings = self.settings
+        if severity not in TEST_LEVELS:
+            raise ValueError("Invalid test level")
+        if settings.is_quiet(local_time):
+            return "quiet"
+        if not settings.enabled:
+            return "disabled"
+        language = settings.language
+        if language == "auto":
+            language = getattr(self.hass.config, "language", "en")
+        sv = language == "sv"
+        level = LEVELS["sv" if sv else "en"][severity]
+        title = "Checkpoint Charlie – " + ("Testnotis" if sv else "Test notification")
+        message = (
+            f"Simulerad risknivå: {level}. Detta är ett test av HA Vantage Point."
+            if sv
+            else f"Simulated risk level: {level}. This is a HA Vantage Point test."
+        )
+        channels = await self._send(title, message, severity, False, test=True)
+        if not channels:
+            return "no_target"
+        if all(channels.values()):
+            return "accepted" if "notify" in channels else "persistent_only"
+        return "partial" if any(channels.values()) else "failed"
+
+    async def _send(self, title, message, severity, deferred, *, test=False):
+        settings = self.settings
+        channels = {}
         if settings.persistent:
             channels["persistent"] = await self._call(
                 "persistent_notification",
@@ -143,7 +181,7 @@ class AlertDelivery:
                 {
                     "title": title,
                     "message": message,
-                    "notification_id": NOTIFICATION_ID,
+                    "notification_id": NOTIFICATION_ID + ("_test" if test else ""),
                 },
             )
         if settings.notify_entity:
@@ -160,9 +198,13 @@ class AlertDelivery:
                     target={"entity_id": settings.notify_entity},
                 )
         elif settings.notify_action:
+            extra = self.sounds.payload(severity, deferred)
+            notice = {"title": title, "message": message}
+            if extra:
+                notice["data"] = extra
             channels["notify"] = await self._call(
                 "notify",
                 settings.notify_action.split(".", 1)[1],
-                {"title": title, "message": message},
+                notice,
             )
         return channels

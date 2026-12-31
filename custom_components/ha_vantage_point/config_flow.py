@@ -6,6 +6,9 @@ from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -14,6 +17,7 @@ from homeassistant.helpers.selector import (
 
 from .const import DOMAIN, INTEL_API_KEY, INTEL_DAILY_LIMIT, INTEL_ENABLED, NAME
 from .ip_intelligence import DEFAULT_DAILY_LIMIT, MAX_DAILY_LIMIT, valid_key
+from .notification_sounds import KEYS, LEVELS, MODES, SoundSettings, valid_sound
 from .security_alerts import (
     DEFAULTS,
     RANGES,
@@ -49,7 +53,12 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         return self.async_show_menu(
             step_id="init",
-            menu_options=["ip_intelligence", "security_alerts", "risk_thresholds"],
+            menu_options=[
+                "ip_intelligence",
+                "security_alerts",
+                "notification_sounds",
+                "risk_thresholds",
+            ],
         )
 
     async def async_step_ip_intelligence(self, user_input=None):
@@ -139,6 +148,10 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
                 except ValueError:
                     errors[key] = "invalid_time"
             if not errors:
+                if v["alerts_notify_action"] != self.config_entry.options.get(
+                    "alerts_notify_action", ""
+                ):
+                    v.update(sound_mode="standard", sound_critical=False)
                 return self._save_alert_options(v)
         schema = {
             vol.Required("alerts_enabled", default=v["alerts_enabled"]): bool,
@@ -210,4 +223,57 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
         ] = TextSelector(TextSelectorConfig(multiline=True))
         return self.async_show_form(
             step_id="risk_thresholds", data_schema=vol.Schema(schema), errors=errors
+        )
+
+    async def async_step_notification_sounds(self, user_input=None):
+        options = self.config_entry.options
+        current = SoundSettings.from_options(options)
+        errors = {}
+        if user_input is not None:
+            values = {k: user_input.get(k, "").strip() for k in KEYS}
+            for k, name in values.items():
+                if not valid_sound(name):
+                    errors[k] = "invalid_sound"
+            mode = user_input["sound_mode"]
+            if mode != "standard" and not options.get("alerts_notify_action"):
+                errors["base"] = "sound_action_required"
+            if mode not in MODES or user_input["sound_minimum"] not in LEVELS:
+                errors["base"] = "invalid_sound"
+            if not errors:
+                return self._save_alert_options(
+                    {
+                        **values,
+                        "sound_mode": mode,
+                        "sound_critical": mode == "ios"
+                        and user_input["sound_critical"] is True,
+                        "sound_minimum": user_input["sound_minimum"],
+                        "sound_volume": int(user_input["sound_volume"]),
+                    }
+                )
+        schema = {
+            vol.Required("sound_mode", default=current.mode): vol.In(MODES),
+            **{vol.Optional(k): TextSelector() for k in KEYS},
+            vol.Required("sound_critical", default=current.critical): bool,
+            vol.Required("sound_minimum", default=current.minimum): vol.In(LEVELS),
+            vol.Required("sound_volume", default=current.volume): NumberSelector(
+                NumberSelectorConfig(
+                    min=0,
+                    max=100,
+                    step=1,
+                    unit_of_measurement="%",
+                    mode=NumberSelectorMode.SLIDER,
+                )
+            ),
+        }
+        suggestions = (
+            user_input
+            if user_input is not None
+            else {k: n for k, n in zip(KEYS, current.names, strict=True) if n}
+        )
+        return self.async_show_form(
+            step_id="notification_sounds",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(schema), suggestions
+            ),
+            errors=errors,
         )

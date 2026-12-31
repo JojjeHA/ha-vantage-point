@@ -19,6 +19,7 @@ from .ip_intelligence import (
     valid_key,
 )
 from .monitor import Monitor
+from .notification_sounds import SoundSettings
 from .security_alerts import AlertSettings, AlertWorker
 from .security_history import DB_NAME, SecurityHistory
 from .watchdog import hooks_ready
@@ -50,11 +51,16 @@ class Runtime:
         )
         self.intel_task = None
         settings = AlertSettings.from_options(options)
+        self.delivery = AlertDelivery(
+            hass, settings, SoundSettings.from_options(options)
+        )
+        self.test_busy = False
+        self.next_test = 0
         self.alerts = AlertWorker(
             self.history,
             hass.async_add_executor_job,
             settings,
-            AlertDelivery(hass, settings).async_deliver,
+            self.delivery.async_deliver,
             lambda: dt_util.now().time(),
         )
         self.alert_task = None
@@ -142,6 +148,19 @@ class Runtime:
             result["ip_intelligence"] = self.intelligence.snapshot()
             result["security_alerts"] = self.alerts.snapshot()
             return result
+
+    async def async_test_notification(self, severity):
+        if not self.active:
+            return "unavailable"
+        now = asyncio.get_running_loop().time()
+        if self.test_busy or now < self.next_test:
+            return "wait"
+        self.test_busy = True
+        self.next_test = now + 5
+        try:
+            return await self.delivery.async_test(severity, self.alerts.local_time())
+        finally:
+            self.test_busy = False
 
     async def async_dashboard(self, query):
         """Return the read-only dashboard snapshot; no alerts or lookups are triggered."""

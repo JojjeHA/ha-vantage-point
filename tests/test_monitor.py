@@ -769,3 +769,48 @@ def test_dashboard_invalid_queries(tmp_path, bad):
     db = _history_db(tmp_path, [], now)
     with pytest.raises(ValueError):
         db.dashboard({"view": "events", "days": 7, **bad}, now=now)
+
+
+@pytest.mark.parametrize("volume", [0, 25, 50, 100])
+def test_notification_sounds(volume):
+    module = import_module("vantage_test.notification_sounds")
+    options = dict(
+        sound_mode="ios",
+        sound_medium="Ping.wav",
+        sound_high="High.wav",
+        sound_critical_level="Alarm.caf",
+        sound_critical=True,
+        sound_volume=volume,
+    )
+    sound = module.SoundSettings.from_options(options)
+    assert sound.payload("medium") == {"push": {"sound": "Ping.wav"}}
+    assert sound.payload("high") == {"push": {"sound": "High.wav"}}
+    assert sound.payload("critical") == {
+        "push": {"sound": {"critical": 1, "name": "Alarm.caf", "volume": volume / 100}}
+    }
+    assert sound.payload("critical", True) == {"push": {"sound": "Alarm.caf"}}
+    assert (
+        module.SoundSettings.from_options({**options, "sound_minimum": "high"}).payload(
+            "high"
+        )["push"]["sound"]["critical"]
+        == 1
+    )
+    assert _alert_settings(**options).policy_id == _alert_settings().policy_id
+
+
+def test_notification_platforms_and_validation():
+    module = import_module("vantage_test.notification_sounds")
+    build = module.SoundSettings.from_options
+    assert build({}).payload("critical") == {}
+    assert build(
+        {"sound_mode": "android", "sound_critical": True, "sound_high": "Security"}
+    ).payload("high") == {"channel": "Security"}
+    assert build({"sound_mode": "ios"}).payload("critical") == {
+        "push": {"sound": "default"}
+    }
+    for bad in ["../secret", "https://example.net", "x\ny", "a" * 121]:
+        assert not module.valid_sound(bad)
+    for volume in [101, -1, "50", True]:
+        assert not build(
+            {"sound_mode": "ios", "sound_critical": True, "sound_volume": volume}
+        ).critical

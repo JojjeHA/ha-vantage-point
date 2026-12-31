@@ -59,7 +59,7 @@ The response contains total events/failures/bans, recent sanitized events, group
 
 Checkpoint Charlie can enrich recently observed external IP addresses using the read-only [AbuseIPDB Check API](https://docs.abuseipdb.com/api/v2). The feature is **off by default**. Local history and all existing counters keep working without an API account.
 
-1. Create your own account at [AbuseIPDB](https://www.abuseipdb.com/) and generate a personal API key.
+1. [Register for an AbuseIPDB account](https://www.abuseipdb.com/register). The free Individual plan is sufficient for the default budget. Confirm your email, open **API → Create Key**, name the key **HA Vantage Point**, and copy it privately.
 2. In Home Assistant, open **Settings → Devices & services → HA Vantage Point → Configure → IP Intelligence**.
 3. Enable **Enable AbuseIPDB checks**, enter the API key, set the daily limit and submit. The integration reloads automatically. Leave the key field blank to retain an existing key while enabled. Disabling erases the stored key but retains cached profiles.
 
@@ -89,7 +89,7 @@ Reputation is supplemental and only contributes with recent local observations. 
 
 Alert delivery is disabled by default, while the risk level remains available. In **Configure → Security alerts** you can enable delivery, choose a minimum level (medium, high or critical), set the cooldown (30 minutes by default), set local quiet hours (22:00–07:30 by default), and select persistent Home Assistant notifications, an optional legacy notify action (for example `notify.mobile_app_phone` or an existing notify group), or an optional notify entity. Choose only one external notifier. Persistent notification uses a fixed ID so that new alerts replace the previous message. The notifier language can be auto (system language), English or Swedish.
 
-Alerts are grouped across all monitored sources. The same or lower severity is normally sent at most once per cooldown period; a higher severity can escalate immediately. Sustained qualifying risk can produce a reminder after the cooldown. During quiet hours a single peak summary is retained for up to 24 hours, then delivered when permitted even if the risk has resolved. It reports the current level separately. Critical risk bypasses quiet hours only when the explicit option is enabled. No OS-specific critical sound or device DND override is requested by this integration.
+Alerts are grouped across all monitored sources. The same or lower severity is normally sent at most once per cooldown period; a higher severity can escalate immediately. Sustained qualifying risk can produce a reminder after the cooldown. During quiet hours a single peak summary is retained for up to 24 hours, then delivered when permitted even if the risk has resolved. It reports the current level separately. Critical risk bypasses quiet hours only when the explicit option is enabled. Device-level critical sounds require a separate opt-in under Notification sounds.
 
 A SQLite reservation and cooldown are stored before dispatch to prevent duplicate alerts across reloads. If HA crashes during delivery, the outcome can remain reserved/unknown; the integration avoids an immediate duplicate attempt. "Dispatched" means the HA actions returned without an error, not that a phone received or displayed the message. Delivery errors are recorded and local monitoring continues. The bounded alert attempt history is kept up to 90 days or 5,000 records, whichever comes first.
 
@@ -112,6 +112,16 @@ mode: queued
 
 Four new sensors expose current risk, active risk indicator count, alert attempts in the last 24 hours and alert delivery status. The administrator-only `security_history` action also returns the latest global risk assessment, delivery status and bounded recent alert history. These global fields are not filtered by the optional IP filter. Viewing a report does not send an alert.
 
+## Notification sounds and testing
+
+1. Open **Settings → Devices & services → HA Vantage Point → Configure → Security alerts**. Enable delivery and choose a destination. For a YAML notify group such as `notify.notify_johannes`, enter the action name in **Optional legacy notify action** and leave **Optional notify entity** empty. Verify the group forwards Companion App data. Changing the action resets audio mode to standard.
+2. Open **Configure → Notification sounds**. Standard mode preserves existing behavior and supports notify entities. The iOS and Android options require a compatible legacy notify action. One platform applies to the whole destination. For mixed groups use standard mode or separate automations.
+3. Enter a sound or channel for Medium, High and Critical, or leave any field blank for its default. On iOS enter the exact [Companion App sound filename](https://companion.home-assistant.io/docs/notifications/notification-sounds/), including its extension. On Android enter a channel name and configure its sound and volume in Android notification settings.
+4. Optionally enable [iOS critical alerts](https://companion.home-assistant.io/docs/notifications/critical-notifications/) and grant the app Critical Alerts permission. These alerts can sound through mute and Focus. The minimum sound severity defaults to Critical. The 0–100% slider (default 50%) only affects critical iOS sounds. Regular sounds follow device settings. This option does not change delivery thresholds or quiet hours. Deferred summaries use ordinary sounds.
+5. Save, then open **HA Vantage Point → Alerts**. Choose a simulated risk level, select **Send test notification** and confirm. This sends a real test to the saved destinations, including every member of a configured group. Check the phone for actual delivery. The response indicates whether Home Assistant accepted the calls.
+
+Tests require an administrator and enabled delivery. They can preview any of the three levels independently of the real alert threshold. Tests are skipped during quiet hours even with bypass enabled. They never queue a summary, emit the security alert event, use the real cooldown or write security history. A separate persistent test notification preserves the real alert. Allow five seconds between tests.
+
 ## Security Dashboard
 
 After installation or an update and restart, administrators can open **HA Vantage Point** directly from the Home Assistant sidebar. If you have customized your sidebar, check whether the panel is hidden. No dashboard YAML, extra card, external JavaScript, or second integration is required.
@@ -125,7 +135,7 @@ Checkpoint Charlie includes four views:
 
 Choose the past 24 hours, 7, 30 or 90 days. The risk indicator always describes the latest short-window assessment, independently of the selected history period. The activity chart uses UTC buckets (hourly, daily or seven-day intervals); event timestamps use Home Assistant's configured time zone where available. Tables paginate 25 rows at a time and search the retained database on the server. Search matches literal IP, path, client, ISP/profile text or country code. History is still subject to the 90-day/50,000-event limits. The panel reflects the latest observations approximately every 60 seconds while visible, and can be manually refreshed.
 
-The panel follows Home Assistant's light/dark theme and supports English and Swedish (English fallback). Navigation, chart data and IP details are available on desktop and mobile layouts; wide detailed tables can scroll horizontally. The dashboard reads existing history and cached profiles, does not initiate provider checks or send alerts, and does not change firewall rules. A displayed country is a network hint rather than an attacker's location. Settings remain in the integration's **Configure** menu.
+The panel follows Home Assistant's light/dark theme and supports English and Swedish (English fallback). Navigation, chart data and IP details are available on desktop and mobile layouts; wide detailed tables can scroll horizontally. The dashboard reads existing history and cached profiles, does not initiate provider checks or change firewall rules. Sending a test notification requires explicit confirmation. A displayed country is a network hint rather than an attacker's location. Settings remain in the integration's **Configure** menu.
 
 The panel and its websocket command are both restricted to administrators; static assets contain only interface code, styles and branding. No history is persisted by the panel in browser storage. The existing admin-only history action remains available.
 

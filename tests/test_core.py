@@ -296,6 +296,7 @@ def test_security_alert_options():
             assert set(menu["menu_options"]) == {
                 "ip_intelligence",
                 "security_alerts",
+                "notification_sounds",
                 "risk_thresholds",
             }
             form = await flow.async_step_security_alerts()
@@ -546,5 +547,144 @@ def test_dashboard_admin_endpoint_and_panel(tmp_path):
             unsub()
         assert PANEL_PATH not in hass.data[DATA_PANELS]
         assert (await query()).send_error.call_args.args[1] == "not_loaded"
+
+    asyncio.run(exercise())
+
+
+def test_sound_options():
+    from unittest.mock import PropertyMock
+
+    import voluptuous as vol
+
+    async def exercise():
+        flow = config_flow.VantagePointOptionsFlow()
+        entry = SimpleNamespace(
+            options={
+                "alerts_notify_action": "notify.group",
+                "abuseipdb_api_key": "secret",
+            }
+        )
+        with patch.object(
+            config_flow.VantagePointOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=entry,
+        ):
+            form = await flow.async_step_notification_sounds()
+            schema = form["data_schema"]
+            with pytest.raises(vol.Invalid):
+                schema({"sound_volume": 101})
+            data = schema(
+                {
+                    "sound_mode": "ios",
+                    "sound_high": "Ping.wav",
+                    "sound_critical": True,
+                    "sound_volume": 37,
+                }
+            )
+            result = await flow.async_step_notification_sounds(data)
+            assert (
+                result["data"]["sound_volume"] == 37
+                and result["data"]["sound_critical"]
+            )
+            assert result["data"]["abuseipdb_api_key"] == "secret"
+            entry.options = result["data"]
+            changed = await flow.async_step_security_alerts(
+                {"alerts_notify_action": "notify.new"}
+            )
+            assert (
+                changed["data"]["sound_mode"] == "standard"
+                and not changed["data"]["sound_critical"]
+            )
+            bad = await flow.async_step_notification_sounds(
+                {**data, "sound_high": "../invalid"}
+            )
+            assert bad["errors"]["sound_high"] == "invalid_sound"
+            entry.options = {"alerts_notify_entity": "notify.phone"}
+            invalid = await flow.async_step_notification_sounds(data)
+            assert invalid["errors"]["base"] == "sound_action_required"
+
+    asyncio.run(exercise())
+
+
+def test_notification_button(tmp_path):
+    from datetime import time
+
+    import voluptuous as vol
+
+    from custom_components.ha_vantage_point.dashboard import websocket_test_notification
+    from custom_components.ha_vantage_point.runtime import Runtime
+    from custom_components.ha_vantage_point.security_alerts import ALERT_EVENT
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        notices, phones, events = [], [], []
+
+        async def receive(call):
+            phones.append(dict(call.data))
+
+        async def persistent(call):
+            notices.append(dict(call.data))
+
+        hass.services.async_register("notify", "group", receive)
+        hass.services.async_register("persistent_notification", "create", persistent)
+        unsub = hass.bus.async_listen(ALERT_EVENT, lambda event: events.append(event))
+        opts = {
+            "alerts_enabled": True,
+            "alerts_language": "sv",
+            "alerts_notify_action": "notify.group",
+            "sound_mode": "ios",
+            "sound_critical": True,
+            "sound_volume": 35,
+            "alerts_critical_bypass": True,
+        }
+        runtime = await Runtime.async_create(hass, opts)
+        hass.data[DOMAIN] = runtime
+        before = runtime.alerts.snapshot()
+        runtime.alerts.local_time = lambda: time(23, 30)
+        assert await runtime.async_test_notification("critical") == "quiet"
+        assert not notices and not phones
+        runtime.alerts.local_time = lambda: time(10, 30)
+        runtime.next_test = 0
+        message = {
+            "type": f"{DOMAIN}/test_notification",
+            "id": 4,
+            "severity": "critical",
+        }
+        with pytest.raises(vol.Invalid):
+            websocket_test_notification._ws_schema({**message, "severity": "normal"})
+        with pytest.raises(vol.Invalid):
+            websocket_test_notification._ws_schema(
+                {**message, "target": "notify.someone"}
+            )
+        conn = Mock()
+        conn.user = SimpleNamespace(is_admin=False)
+        with pytest.raises(Unauthorized):
+            websocket_test_notification(hass, conn, message)
+        conn.user = SimpleNamespace(is_admin=True)
+        done = asyncio.Event()
+        conn.send_result.side_effect = lambda *_: done.set()
+        websocket_test_notification(hass, conn, message)
+        await asyncio.wait_for(done.wait(), 3)
+        conn.send_result.assert_called_once_with(4, {"result": "accepted"})
+        assert await runtime.async_test_notification("critical") == "wait"
+        await hass.async_block_till_done()
+        assert len(phones) == len(notices) == 1 and not events
+        assert notices[0]["notification_id"].endswith("_test")
+        assert "Testnotis" in phones[0]["title"]
+        assert phones[0]["data"]["push"]["sound"] == {
+            "name": "default",
+            "critical": 1,
+            "volume": 0.35,
+        }
+        assert runtime.alerts.snapshot() == before
+        assert not runtime.history.path.exists()
+        assert await runtime.delivery._send("Real", "Summary", "critical", True) == {
+            "persistent": True,
+            "notify": True,
+        }
+        assert phones[-1]["data"]["push"]["sound"] == "default"
+        assert notices[-1]["notification_id"] != notices[0]["notification_id"]
+        unsub()
 
     asyncio.run(exercise())

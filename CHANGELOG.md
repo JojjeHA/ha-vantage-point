@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add configurable sounds by severity, Android channels, optional iOS critical volume and an admin-only test notification under Alerts. Preserve existing behavior by default and skip tests during quiet hours.
+- Document group actions, optional AbuseIPDB setup and notification testing.
+
 - Security Dashboard: administrator-only sidebar panel, live overview, UTC activity chart, searchable/paginated event and IP-source views, cached IP profiles, alert history and monitoring status. Bundled responsive English/Swedish interface with light and dark themes.
 - Add bounded dashboard queries and tests for filters, paging, admin websocket access, panel lifecycle and frontend rendering/escaping.
 
