@@ -1110,3 +1110,45 @@ def test_inactivity_notification_once(tmp_path, days):
     assert db.reserve_digest(now + 90, 5) == {f"idle{days}": 1}
     db.write([], {key}, set(), now + 120)
     assert db.reserve_digest(now + 500, 5) is None
+
+
+def test_findings_review_by_check_and_delete(tmp_path):
+    mod = _automation_data()
+    now = 1000000
+    db = mod.AutomationHistory(tmp_path / "rules.db")
+    a, b = "automation.a", "automation.b"
+    inventory = {a: ("Radio", "on"), b: ("Other", "on")}
+    db.notice_kinds = {"burst", "error", "conflict"}
+    rows = [
+        ("start", now, a, "start", None, None, None),
+        ("error", now, a, "error", None, None, None),
+        ("pair", now, b, "conflict", a, "switch.lamp", "on → off · 1 s"),
+    ]
+    rows.extend((str(i), now, a, "burst", None, None, "10") for i in range(30))
+    db.write(rows, {a, b}, set(), now)
+    db.change_rule(a, "burst", 0, 1, now)
+    db.change_rule(a, "conflict", 0, 0, now)
+
+    def report(review, at=now, **kw):
+        return db.report(
+            inventory, {"view": "findings", "days": 7, "review": review, **kw}, at
+        )
+
+    assert report("ignored")["total"] == 31
+    assert report("ignored", grouped=True)["total"] == 2
+    assert report("open")["items"][0]["id"] == "error"
+    assert report("open", kind="burst")["total"] == 0
+    assert report("all")["total"] == 32
+    db.manage("ack", "0")
+    assert report("handled")["total"] == 1
+    assert report("open", now + 86400)["total"] == 30
+    assert db.manage("delete", "start") == 0
+    assert db.manage("delete", "0") == 1
+    assert report("handled")["total"] == 0
+    assert db.manage("delete", "error") == 1
+    assert not db.reserve_digest(now, 30)
+    assert report("all")["summary"]["starts"] == 1
+    assert report("all")["summary"]["bursts"] == 29
+    db.change_rule(a, "burst", 35, 0, now)
+    assert report("open")["total"] == 29
+    assert report("ignored")["total"] == 1

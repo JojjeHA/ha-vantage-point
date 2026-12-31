@@ -148,3 +148,30 @@ def test_options_translation_keys():
     expected = paths(read(COMP / "strings.json"))
     for lang in ("sv", "en"):
         assert paths(read(COMP / "translations" / f"{lang}.json")) == expected
+
+
+def test_documentation_links():
+    """Ensure repo-local docs and section links survive a documentation move."""
+    import re
+
+    for page in [
+        ROOT / "README.md",
+        ROOT / "CHANGELOG.md",
+        *(ROOT / "docs").glob("*.md"),
+    ]:
+        body = page.read_text(encoding="utf-8")
+        assert body.count("```") % 2 == 0
+        for link in re.findall(r"\]\(([^)]+)\)", body):
+            if link.startswith(("https://", "http://")):
+                continue
+            name, _, anchor = link.partition("#")
+            target = (page.parent / name).resolve() if name else page
+            assert target.is_relative_to(ROOT) and target.is_file(), (page, link)
+            if anchor:
+                headings = re.findall(
+                    r"^#+ (.+)$", target.read_text(encoding="utf-8"), re.M
+                )
+                assert anchor in {
+                    re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-")
+                    for h in headings
+                }, (page, link)

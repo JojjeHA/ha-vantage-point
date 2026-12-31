@@ -981,12 +981,28 @@ def test_automation_module(tmp_path):
         assert await monitor.flush(operation=("reopen", finding["id"])) == {
             "changed": 1
         }
+        assert (await monitor.flush({**msg, "review": "open"}))["total"] == 1
+        assert (await monitor.flush({**msg, "review": "ignored"}))["total"] == 1
+        await monitor.flush(operation=("rule", "automation.on_rule", "error", -1, 0))
         assert (await monitor.flush({**msg, "review": "open"}))["total"] == 2
         await monitor.flush(operation=("ack", finding["id"]))
         done.clear()
+        delete = websocket_review._ws_schema({**ack, "action": "delete"})
+        websocket_review(hass, conn, delete)
+        await asyncio.wait_for(done.wait(), 3)
+        assert conn.send_error.call_args.args[1] == "invalid_target"
+        done.clear()
+        websocket_review(hass, conn, {**delete, "confirm": finding["id"]})
+        await asyncio.wait_for(done.wait(), 3)
+        assert conn.send_result.call_args.args[1] == {"changed": 1}
+        remaining = await monitor.flush(msg)
+        assert remaining["summary"]["starts"] == 2
+        assert remaining["summary"]["conflicts"] == 1
+        assert remaining["summary"]["errors"] == 0
+        done.clear()
         websocket_review(hass, conn, {**clear, "confirm": clear["key"]})
         await asyncio.wait_for(done.wait(), 3)
-        assert conn.send_result.call_args.args[1] == {"changed": 3}
+        assert conn.send_result.call_args.args[1] == {"changed": 2}
         fresh = await monitor.flush({**msg, "view": "inventory"})
         assert fresh["summary"]["conflicts"] == fresh["summary"]["errors"] == 0
         assert fresh["summary"]["starts"] == 1

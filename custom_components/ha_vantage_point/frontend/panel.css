@@ -231,3 +231,5 @@ dd {margin:0;font-size:13px;font-weight:550;overflow-wrap:anywhere}
 .auto-table .review-cell .pill {margin:0 0 4px}
 .auto-table .review-cell .text-button {padding:5px 0}
 .repeat-count {display:inline-block;padding:3px 9px;border-radius:12px;background:var(--vp-accent-soft);color:var(--vp-accent);margin-top:5px}
+.auto-table .review-cell .text-button {display:block;text-align:left;white-space:normal}
+.rule-state {margin:4px 0;padding:7px 10px;border-left:3px solid var(--vp-accent);background:var(--vp-accent-soft);color:var(--vp-accent);border-radius:5px;font-size:12px}

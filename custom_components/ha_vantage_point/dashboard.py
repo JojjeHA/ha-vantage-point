@@ -101,7 +101,9 @@ async def websocket_test_notification(hass, connection, msg):
         vol.Optional("days", default=7): vol.In((1, 7, 30, 90)),
         vol.Optional("kind", default="all"): vol.In(AUTO_TYPES),
         vol.Optional("grouped", default=False): bool,
-        vol.Optional("review", default="all"): vol.In(("all", "open", "handled")),
+        vol.Optional("review", default="all"): vol.In(
+            ("all", "open", "handled", "ignored")
+        ),
         vol.Optional("order", default="starts"): vol.In(
             ("starts", "name", "errors", "bursts", "conflicts")
         ),
@@ -133,7 +135,7 @@ async def websocket_automations(hass, connection, msg):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/automation_review",
-        vol.Required("action"): vol.In(("ack", "reopen", "clear")),
+        vol.Required("action"): vol.In(("ack", "reopen", "clear", "delete")),
         vol.Required("key"): vol.All(str, vol.Length(min=1, max=261)),
         vol.Optional("confirm"): str,
     }
@@ -150,6 +152,8 @@ async def websocket_review(hass, connection, msg):
         valid = ID.fullmatch(key) and msg.get("confirm") == key
     else:
         valid = len(key) == 32 and all(c in "0123456789abcdef" for c in key)
+        if action == "delete":
+            valid = valid and msg.get("confirm") == key
     if not valid:
         connection.send_error(
             msg["id"], "invalid_target", "Invalid target or confirmation"
@@ -235,7 +239,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=automation5",
+                "module_url": f"{ASSET_PATH}/panel.js?v=automation6",
                 "embed_iframe": False,
                 "trust_external": False,
             }
