@@ -1,6 +1,6 @@
 /* Dependency-free rendering checks, run by test_project.py (no HA or browser). */
 import assert from "node:assert/strict";
-globalThis.HTMLElement = class { attachShadow() {} };
+globalThis.HTMLElement = class { attachShadow() { return new EventTarget(); } };
 let Panel;
 globalThis.customElements = {get: () => undefined, define: (_, ctor) => {Panel = ctor;}};
 await import("../custom_components/ha_vantage_point/frontend/panel.js");
@@ -29,3 +29,50 @@ assert.match(panel._sourceTable([source]), /Sverige/);
 assert.match(panel._eventTable([event]), /Misstänkt sondering/);
 assert.match(panel._chart({buckets:[]}), /Inga observerade säkerhetshändelser/);
 console.log("Dashboard view and escaping checks passed.");
+
+// Model the persistent ShadowRoot as an EventTarget, without HTML on* handlers.
+const root = new EventTarget();
+const nodes = new Map();
+root.querySelector = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, Object.assign(new EventTarget(), {
+        replaceChildren() { this.innerHTML = ""; },
+    }));
+    return nodes.get(selector);
+};
+const tabs = ["overview", "events", "sources", "alerts"].map(tab => ({
+    dataset: {tab}, classList: {toggle() {}},
+    setAttribute(name, value) { this[name] = value; },
+}));
+root.querySelectorAll = () => tabs;
+globalThis.HTMLElement.prototype.attachShadow = function () { this.shadowRoot = root; return root; };
+const ui = new Panel();
+const loads = [];
+ui._load = () => loads.push(ui._tab);
+ui._build();
+ui._build(); // Language changes rebuild the markup. Each event must run once.
+function dispatch(type, target) {
+    const event = new Event(type);
+    Object.defineProperty(event, "target", {value: target});
+    root.dispatchEvent(event);
+}
+function click(button) {
+    dispatch("click", {closest: selector => selector === "button" ? button : null});
+}
+for (const index of [1, 2, 3, 0]) {
+    click(tabs[index]);
+    assert.equal(ui._tab, tabs[index].dataset.tab);
+    assert.deepEqual(tabs.filter(b => b["aria-pressed"] === "true"), [tabs[index]]);
+}
+assert.deepEqual(loads, ["events", "sources", "alerts", "overview"]);
+click({dataset: {action: "refresh"}});
+assert.equal(loads.length, 5);
+dispatch("change", {id: "days", value: "30"});
+assert.equal(ui._days, 30);
+assert.equal(loads.length, 6);
+click({dataset: {action: "all-events"}});
+assert.equal(ui._tab, "events");
+assert.match(root.querySelector("#filters").innerHTML, /id="search"/);
+dispatch("input", {id: "search", value: "example"});
+assert.equal(ui._query, "example");
+clearTimeout(ui._debounce);
+console.log("Dashboard navigation and input checks passed.");

@@ -92,7 +92,19 @@ const tabIcon = {overview:"view-dashboard-outline",events:"format-list-bulleted"
 class VantagePointPanel extends HTMLElement {
   constructor() {
     super();
-    this.attachShadow({mode:"open"});
+    const root = this.attachShadow({mode:"open"});
+    // The ShadowRoot persists across language changes and reconnects.
+    root.addEventListener("click", event => this._click(event));
+    root.addEventListener("change", event => this._change(event));
+    root.addEventListener("input", event => {
+      if (event.target.id !== "search") return;
+      this._query = event.target.value.slice(0, 128);
+      this._page = 0;
+      this._request++;
+      this._loading = false;
+      clearTimeout(this._debounce);
+      this._debounce = setTimeout(() => this._load(), 300);
+    });
     this._tab="overview"; this._days=7; this._page=0; this._query=""; this._scope="all";
     this._kind="all"; this._sort="failures"; this._severity="all";
     this._request=0; this._profileRequest=0; this._loading=false; this._data=null; this._lang="en";
@@ -158,9 +170,6 @@ class VantagePointPanel extends HTMLElement {
       </div>
       <dialog aria-labelledby="profile-title"><div class="dialog-header"><div><div class="small-label">${esc(t("profile"))}</div><h2 id="profile-title"></h2></div><button class="icon-button" data-action="close" aria-label="${esc(t("close"))}">${icon("close")}</button></div><div id="profile-content" class="dialog-content"></div></dialog>`;
     this._built=true;this._setMenu();this._filters();
-    this.shadowRoot.onclick=e=>this._click(e);
-    this.shadowRoot.onchange=e=>this._change(e);
-    this.shadowRoot.oninput=e=>{if(e.target.id==="search"){this._query=e.target.value.slice(0,128);this._page=0;this._request++;this._loading=false;clearTimeout(this._debounce);this._debounce=setTimeout(()=>this._load(),300);}};
     this._dialog().addEventListener("close",()=>{this._profileRequest++;this.shadowRoot.querySelector("#profile-content").replaceChildren();});
   }
   _filters(){
