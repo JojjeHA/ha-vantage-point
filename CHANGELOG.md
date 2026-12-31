@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in Automation Monitor summaries, quiet hours, persistent delivery intervals and separate Medium/High tests.
+- Respect the Home Assistant clock format and use singular labels for one search result in English and Swedish.
+
 - Add per-check exceptions and individual thresholds with optional expiration, quick ignore, grouped findings, an Exceptions view and typed history deletion confirmation.
 
 - Link automation names and trace history, display seconds, allow administrators to acknowledge and reopen findings and clear one automation's history with confirmation.

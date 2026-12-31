@@ -137,7 +137,8 @@
           "security_alerts": "Security alerts",
           "risk_thresholds": "Risk thresholds and trusted sources",
           "notification_sounds": "Notification sounds",
-          "automation_monitor": "Automation Monitor"
+          "automation_monitor": "Automation Monitor",
+          "automation_alerts": "Automation notifications"
         }
       },
       "security_alerts": {
@@ -218,6 +219,19 @@
           "automation_conflict": "Maximum time between opposing commands",
           "automation_excluded": "Exclude automations"
         }
+      },
+      "automation_alerts": {
+        "title": "Automation notifications",
+        "description": "Choose which new findings to summarize. Destinations, language and quiet hours come from Security alerts even when security delivery is off. Quiet hours defer delivery. Execution errors use High sound and other checks use Medium. No critical iOS alerts. Test from Automation Monitor → Overview.",
+        "data": {
+          "auto_notify_enabled": "Enable automation notifications",
+          "auto_notify_error": "Execution errors",
+          "auto_notify_burst": "Possible loops",
+          "auto_notify_conflict": "Possible conflicts",
+          "auto_notify_idle30": "30 days of inactivity",
+          "auto_notify_idle90": "90 days of inactivity",
+          "auto_notify_minutes": "Minimum minutes between summaries"
+        }
       }
     },
     "error": {
@@ -232,7 +246,9 @@
       "preview_disabled": "Enable alert delivery first.",
       "preview_quiet": "Quiet hours. No test sent or queued.",
       "preview_no_target": "Configure a legacy notify action first.",
-      "preview_failed": "Could not send the test. Check the configured notify action."
+      "preview_failed": "Could not send the test. Check the configured notify action.",
+      "auto_select": "Select at least one check.",
+      "auto_target": "Set a destination or enable persistent notifications in Security alerts."
     }
   },
   "selector": {

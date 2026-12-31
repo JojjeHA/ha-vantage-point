@@ -12,9 +12,9 @@ The four modules share a local runtime. Aggregate sensors and the Checkpoint Cha
 
 ## Automation Monitor
 
-Implemented: per-automation starts, recognized execution error logs, UTC charts, inventory search, threshold-based possible loops, opposing command detection, exclusions and enabled-time inactivity at 30/90 days. The admin panel is shared with Checkpoint Charlie.
+Implemented: per-automation starts, recognized execution error logs, UTC charts, inventory search, threshold-based possible loops, opposing command detection, exclusions and enabled-time inactivity at 30/90 days. The admin panel is shared with Checkpoint Charlie. Administrators can review grouped findings, set expiring exceptions and enable aggregate notifications for new findings and inactivity thresholds.
 
-Planned: trace-based outcomes and durations, skipped runs, expected schedules, richer conflict detection, baseline anomalies and optional notifications. Never disable automations automatically.
+Planned: trace-based outcomes and durations, skipped runs, expected schedules, richer conflict detection and baseline anomalies. Never disable automations automatically.
 
 ## System Monitor
 

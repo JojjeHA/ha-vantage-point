@@ -71,6 +71,7 @@ async def websocket_dashboard(hass, connection, msg):
     {
         vol.Required("type"): f"{DOMAIN}/test_notification",
         vol.Required("severity"): vol.In(LEVELS),
+        vol.Optional("automation"): bool,
     }
 )
 @websocket_api.require_admin
@@ -81,7 +82,15 @@ async def websocket_test_notification(hass, connection, msg):
     if runtime is None:
         connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
         return
-    result = await runtime.async_test_notification(msg["severity"])
+    if msg.get("automation"):
+        if msg["severity"] == "critical":
+            connection.send_error(
+                msg["id"], "invalid_level", "No critical automation tests"
+            )
+            return
+        result = await runtime.async_test_notification(msg["severity"], automation=True)
+    else:
+        result = await runtime.async_test_notification(msg["severity"])
     connection.send_result(msg["id"], {"result": result})
 
 
@@ -110,6 +119,9 @@ async def websocket_automations(hass, connection, msg):
         return
     try:
         result = await runtime.automations.flush(msg)
+        result["notification_status"] = (
+            runtime.auto_alerts.blocked() or runtime.auto_alerts.status
+        )
     except HomeAssistantError:
         connection.send_error(
             msg["id"], "unavailable", "Automation history unavailable"
@@ -223,7 +235,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=automation4",
+                "module_url": f"{ASSET_PATH}/panel.js?v=automation5",
                 "embed_iframe": False,
                 "trust_external": False,
             }

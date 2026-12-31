@@ -18,6 +18,7 @@ from homeassistant.helpers.selector import (
     TimeSelector,
 )
 
+from .automation_alerts import AUTO_DEFAULTS
 from .const import DOMAIN, INTEL_API_KEY, INTEL_DAILY_LIMIT, INTEL_ENABLED, NAME
 from .ip_intelligence import DEFAULT_DAILY_LIMIT, MAX_DAILY_LIMIT, valid_key
 from .notification_sounds import (
@@ -68,8 +69,46 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
                 "security_alerts",
                 "notification_sounds",
                 "automation_monitor",
+                "automation_alerts",
                 "risk_thresholds",
             ],
+        )
+
+    async def async_step_automation_alerts(self, user_input=None):
+        opts = self.config_entry.options
+        values = {k: (user_input or opts).get(k, v) for k, v in AUTO_DEFAULTS.items()}
+        errors = {}
+        if user_input is not None:
+            values["auto_notify_minutes"] = int(values["auto_notify_minutes"])
+            if values["auto_notify_enabled"] and not any(
+                values[k]
+                for k in values
+                if k not in ("auto_notify_minutes", "auto_notify_enabled")
+            ):
+                errors["base"] = "auto_select"
+            elif values["auto_notify_enabled"] and not any(
+                opts.get(k, DEFAULTS[k])
+                for k in (
+                    "alerts_persistent",
+                    "alerts_notify_action",
+                    "alerts_notify_entity",
+                )
+            ):
+                errors["base"] = "auto_target"
+            else:
+                return self._save_alert_options(values)
+        schema = {
+            vol.Required(k, default=v): bool
+            for k, v in values.items()
+            if k != "auto_notify_minutes"
+        }
+        schema[
+            vol.Required("auto_notify_minutes", default=values["auto_notify_minutes"])
+        ] = NumberSelector(
+            NumberSelectorConfig(min=5, max=1440, step=1, mode=NumberSelectorMode.BOX)
+        )
+        return self.async_show_form(
+            step_id="automation_alerts", data_schema=vol.Schema(schema), errors=errors
         )
 
     async def async_step_automation_monitor(self, user_input=None):

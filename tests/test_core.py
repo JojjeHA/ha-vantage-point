@@ -315,8 +315,24 @@ def test_security_alert_options():
                 "security_alerts",
                 "notification_sounds",
                 "automation_monitor",
+                "automation_alerts",
                 "risk_thresholds",
             }
+            auto_form = await flow.async_step_automation_alerts()
+            defaults = auto_form["data_schema"]({})
+            assert not defaults["auto_notify_enabled"]
+            defaults["auto_notify_enabled"] = True
+            assert (await flow.async_step_automation_alerts(defaults))["data"][
+                "auto_notify_minutes"
+            ] == 30
+            defaults.update(
+                auto_notify_error=False,
+                auto_notify_burst=False,
+                auto_notify_conflict=False,
+            )
+            assert (await flow.async_step_automation_alerts(defaults))["errors"][
+                "base"
+            ] == "auto_select"
             form = await flow.async_step_security_alerts()
             assert "existing-secret" not in repr(form["data_schema"])
             valid = form["data_schema"](
@@ -983,5 +999,73 @@ def test_automation_module(tmp_path):
             unsub()
         await integration.async_remove_entry(hass, entry)
         assert not path.exists()
+
+    asyncio.run(exercise())
+
+
+def test_automation_delivery(tmp_path):
+    from datetime import time
+    from time import time as timestamp
+
+    from custom_components.ha_vantage_point.runtime import Runtime
+    from custom_components.ha_vantage_point.security_alerts import ALERT_EVENT
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        phones, notices, events = [], [], []
+
+        async def receive(call):
+            phones.append(dict(call.data))
+
+        async def persistent(call):
+            notices.append(dict(call.data))
+
+        hass.services.async_register("notify", "group", receive)
+        hass.services.async_register("persistent_notification", "create", persistent)
+        unsub = hass.bus.async_listen(ALERT_EVENT, lambda e: events.append(e))
+        opts = {
+            "alerts_notify_action": "notify.group",
+            "alerts_language": "sv",
+            "sound_mode": "ios",
+            "sound_critical": True,
+            "sound_minimum": "medium",
+            "sound_high": "Spell.caf",
+            "alerts_critical_bypass": True,
+        }
+        runtime = await Runtime.async_create(hass, opts)
+        assert (
+            await runtime.async_test_notification("medium", automation=True)
+            == "disabled"
+        )
+        runtime = await Runtime.async_create(
+            hass, {**opts, "auto_notify_enabled": True}
+        )
+        runtime.auto_alerts.local_time = lambda: time(23, 0)
+        assert (
+            await runtime.async_test_notification("medium", automation=True) == "quiet"
+        )
+        runtime.automations.activity.add(
+            timestamp(), "automation.private", "error", detail="PRIVATE"
+        )
+        await runtime.automations.flush()
+        await runtime.auto_alerts.run()
+        assert not notices and not phones
+        runtime.auto_alerts.local_time = lambda: time(8, 0)
+        runtime.next_test = 0
+        assert (
+            await runtime.async_test_notification("high", automation=True) == "accepted"
+        )
+        assert (
+            notices[0]["notification_id"] == "ha_vantage_point_automation_monitor_test"
+        )
+        await runtime.auto_alerts.run()
+        await runtime.auto_alerts.run()
+        assert len(phones) == len(notices) == 2
+        assert not events
+        assert notices[1]["notification_id"] == "ha_vantage_point_automation_monitor"
+        assert "Körfel: 1" in phones[1]["message"]
+        assert "private" not in repr(phones).lower()
+        assert phones[1]["data"] == {"push": {"sound": "Spell.caf"}}
+        unsub()
 
     asyncio.run(exercise())

@@ -58,6 +58,8 @@ const TEXT = {
     "30": "30 days",
     "90": "90 days"
 ,
+    autoFailed:"Last delivery failed", autoPartial:"Partial delivery",autoPersistent:"Persistent notification only",autoTarget:"No destination",
+    autoNotice:"Automation notifications",autoLevel:"Test sound",autoNoticeOff:"Enable Automation notifications under Configure first.",autoNoticeConfirm:"Send an Automation Monitor test to the saved destinations? A notify group reaches all members.",
     testButton:"Send test notification", testLevel:"Simulated risk level", testConfirm:"Send a test to your saved destinations? Listen on the receiving phone, not in this browser. A critical iOS sound may override mute and Focus.",
     test_pending:"Sending test…", test_accepted:"Home Assistant accepted the test. Check your device.", test_persistent_only:"Only the persistent Home Assistant notification was sent.",
     test_disabled:"Enable alert delivery first.", test_quiet:"Quiet hours. Test skipped. Nothing queued.", test_no_target:"Configure a notification destination first.",
@@ -81,7 +83,7 @@ const TEXT = {
     search: "Search IP, path, client, ISP or country code", scope: "Source scope", kind: "Event type", sort: "Sort by", severity: "Risk level",
     all: "All", scope_external: "External", local: "Local", auth_failure: "Rejected authentication", ban: "Observed ban", probe: "Suspected probe",
     recent: "Most recent", failuresSort: "Most failures", date: "Time", ip: "IP address", event: "Event", path: "Request path", client: "Client",
-    country: "Country / network", score: "Abuse score", last: "Last seen", first: "First seen", total: "Matches",
+    country: "Country / network", score: "Abuse score", last: "Last seen", first: "First seen", singleMatch:"Match", total: "Matches",
     noEvents: "No matching security events.", noSources: "No matching IP sources.", noAlerts: "No alert attempts in this period.",
     emptyTrend: "No observed security events in this period.", access: "Administrator access is required.",
     error: "Security data could not be loaded. Check the integration and try again.", loading: "Loading security data…", retry: "Try again",
@@ -155,6 +157,8 @@ const TEXT = {
     "30": "30 dagar",
     "90": "90 dagar"
 ,
+    autoFailed:"Senaste leverans misslyckades",autoPartial:"Delvis levererad",autoPersistent:"Endast beständig notis",autoTarget:"Mottagare saknas",
+    autoNotice:"Automationsnotiser",autoLevel:"Testljud",autoNoticeOff:"Aktivera automationsnotiser under Konfigurera först.",autoNoticeConfirm:"Skicka en testnotis från Automation Monitor till sparade mottagare? Alla i en notisgrupp får testet.",
     testButton:"Skicka testnotis", testLevel:"Simulerad risknivå", testConfirm:"Skicka en testnotis till dina sparade mottagare? Ljudet hörs på mottagarens telefon, inte i webbläsaren. Kritiskt iOS-ljud kan åsidosätta tyst läge och Fokus.",
     test_pending:"Skickar test…", test_accepted:"Home Assistant tog emot testet. Kontrollera din enhet.", test_persistent_only:"Endast den beständiga Home Assistant-notisen skickades.",
     test_disabled:"Aktivera notifieringar först.", test_quiet:"Tysta timmar. Testet avbröts och sparas inte till senare.", test_no_target:"Ange först en mottagare för notifieringar.",
@@ -178,7 +182,7 @@ const TEXT = {
     search: "Sök IP, sökväg, klient, operatör eller landskod", scope: "Källtyp", kind: "Händelsetyp", sort: "Sortera efter", severity: "Risknivå",
     all: "Alla", scope_external: "Extern", local: "Lokal", auth_failure: "Avvisad autentisering", ban: "Observerad blockering", probe: "Misstänkt sondering",
     recent: "Senast observerad", failuresSort: "Flest fel", date: "Tid", ip: "IP-adress", event: "Händelse", path: "Sökväg", client: "Klient",
-    country: "Land / nätverk", score: "Missbrukspoäng", last: "Senast sedd", first: "Först sedd", total: "Träffar",
+    country: "Land / nätverk", score: "Missbrukspoäng", last: "Senast sedd", first: "Först sedd", singleMatch:"Träff", total: "Träffar",
     noEvents: "Inga matchande säkerhetshändelser.", noSources: "Inga matchande IP-källor.", noAlerts: "Inga notifieringsförsök under perioden.",
     emptyTrend: "Inga observerade säkerhetshändelser under perioden.", access: "Administratörsbehörighet krävs.",
     error: "Säkerhetsdata kunde inte hämtas. Kontrollera integrationen och försök igen.", loading: "Hämtar säkerhetsdata…", retry: "Försök igen",
@@ -233,6 +237,7 @@ class VantagePointPanel extends HTMLElement {
   }
   set hass(value) {
     const before=this._hass?.user?.id, wasAdmin=this._hass?.user?.is_admin;
+    const clockChanged=this._hass?.locale?.time_format!==value?.locale?.time_format;
     this._hass=value;
     const language=(value?.locale?.language || value?.language || "en").toLowerCase().split("-")[0];
     const changed=this._lang!==(language==="sv"?"sv":"en");
@@ -243,7 +248,7 @@ class VantagePointPanel extends HTMLElement {
     if (before!==value?.user?.id || wasAdmin!==value?.user?.is_admin) {
       this._request++; this._profileRequest++; this._data=null; this._closeProfile();
       this._content().replaceChildren(); this._load();
-    } else if (changed) {
+    } else if (changed||clockChanged) {
       this._build(); this._load();
     }
   }
@@ -261,9 +266,18 @@ class VantagePointPanel extends HTMLElement {
   }
   t(key) {return TEXT[this._lang][key] || TEXT.en[key] || key || "—";}
   n(v) {return number(v)===null?"—":new Intl.NumberFormat(this._lang).format(v);}
+  _clock(){
+    const locale=this._hass?.locale,format=locale?.time_format;
+    if(format==="24")return {hourCycle:"h23"};
+    if(format==="12")return {hourCycle:"h12"};
+    const lang=format==="system"?undefined:(locale?.language||this._lang);
+    try{return {hourCycle:new Intl.DateTimeFormat(lang,{hour:"numeric"}).resolvedOptions().hour12?"h12":"h23"};}
+    catch{return {};}
+  }
   date(v, timeOnly=false, utc=false) {
     if(!v)return "—"; const d=new Date(v); if(!Number.isFinite(d.getTime()))return "—";
     const options=timeOnly?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"};
+    Object.assign(options,this._clock());
     if(this._auto&&!timeOnly)options.second="2-digit";
     try{return new Intl.DateTimeFormat(this._lang,{...options,timeZone:utc?"UTC":this._hass?.config?.time_zone}).format(d);}
     catch{return new Intl.DateTimeFormat(this._lang,options).format(d);}
@@ -345,7 +359,7 @@ class VantagePointPanel extends HTMLElement {
     if(this._dialog()?.open)this._closeProfile();
     const t=k=>this.t(this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     this.shadowRoot.innerHTML=`
-      <link rel="stylesheet" href="${esc(new URL("panel.css?v=automation4",ASSETS).href)}">
+      <link rel="stylesheet" href="${esc(new URL("panel.css?v=automation5",ASSETS).href)}">
       <div class="shell">
         <header class="topbar"><div class="brand"><ha-menu-button></ha-menu-button><img class="brand-icon" src="${esc(new URL("icon.png",ASSETS).href)}" alt="">
           <div><div class="brand-name">HA Vantage Point</div><div class="brand-sub">${esc(t("module"))}</div></div></div>
@@ -374,24 +388,24 @@ class VantagePointPanel extends HTMLElement {
     }else if(tab==="alerts"){
       html=`<div class="filters"><label><span>${esc(t("severity"))}</span><select id="severity">${["all","medium","high","critical"].map(k=>this._option(k,t(k),this._severity)).join("")}</select></label></div>`;
     }
-    if(tab==="alerts"){
-      html+=`<section class="card test-controls"><label>${esc(t("testLevel"))}
-        <select id="test-level">${["medium","high","critical"].map(k=>this._option(k,t(k),"medium")).join("")}</select></label>
+    if(tab==="alerts"||tab==="activity"){
+      html+=`<section class="card test-controls">${this._auto?`<strong>${esc(t("autoNotice"))}</strong><span id="auto-delivery"></span>`:""}<label>${esc(t(this._auto?"autoLevel":"testLevel"))}
+        <select id="test-level">${(this._auto?["medium","high"]:["medium","high","critical"]).map(k=>this._option(k,t(k),"medium")).join("")}</select></label>
         <button type="button" class="button" data-action="send-test">${icon("bell-outline")}${esc(t("testButton"))}</button>
         <span id="test-result" class="muted" role="status" aria-live="polite"></span></section>`;
     }
     this.shadowRoot.querySelector("#filters").innerHTML=html;
   }
   async _testNotification(button){
-    if (!this._hass?.user?.is_admin || button.disabled || this._tab !== "alerts") return;
+    if (!this._hass?.user?.is_admin || button.disabled || !["alerts","activity"].includes(this._tab)) return;
     const severity = this.shadowRoot.querySelector("#test-level").value;
-    if (!window.confirm(this.t("testConfirm"))) return;
+    if (!window.confirm(this.t(this._auto?"autoNoticeConfirm":"testConfirm"))) return;
     const output = this.shadowRoot.querySelector("#test-result");
     button.disabled = true;
     output.textContent = this.t("test_pending");
     try {
-      const response = await this._hass.callWS({type:"ha_vantage_point/test_notification",severity});
-      const key = "test_" + response.result;
+      const response = await this._hass.callWS({type:"ha_vantage_point/test_notification",severity,...(this._auto?{automation:true}:{})});
+      const key = this._auto&&response.result==="disabled"?"autoNoticeOff":"test_" + response.result;
       output.textContent = this.t(Object.hasOwn(TEXT.en,key) ? key : "test_failed");
     } catch {
       output.textContent = this.t("test_failed");
@@ -529,6 +543,11 @@ class VantagePointPanel extends HTMLElement {
     this.shadowRoot.querySelector("#header-status").innerHTML=this._pill((this._auto?!data.dropped:s.logging_ok&&s.history_ok)?"active":"inactive");
     this.shadowRoot.querySelector("#updated").textContent=`${this.t("updated")} ${this.date(data.generated_at,true)}`;
     let html="";
+    if(this._auto&&data.view==="activity"){
+      const status=data.notification_status||"disabled";
+      const code=({quiet:"quiet_hours",accepted:"ready",persistent_only:"autoPersistent",no_target:"autoTarget",failed:"autoFailed",partial:"autoPartial"})[status]||status;
+      this.shadowRoot.querySelector("#auto-delivery").innerHTML=this._pill(["failed","partial","no_target"].includes(status)?"delivery_error":code,this.t(code));
+    }
     if(this._auto)html=this._automation(data);
     else if(data.view==="overview")html=this._overview(data);
     else if(data.view==="events")html=`<section class="card table-card">${this._eventTable(data.items)}${this._pagination(data)}</section>`;
@@ -556,7 +575,7 @@ class VantagePointPanel extends HTMLElement {
     const rows=trend?.buckets||[];if(!rows.length||!rows.some(r=>r.failures||r.bans))return `<div class="empty chart-empty">${icon("chart-bar")}${esc(metric("emptyTrend"))}</div>`;
     const peak=Math.max(1,...rows.map(r=>Math.max(number(r.failures)||0,number(r.bans)||0)));
     const max=Math.ceil(peak/4)*4||4;
-    const label=(r)=>{const d=new Date(r.time_utc);return new Intl.DateTimeFormat(this._lang,trend.bucket_seconds===3600?{hour:"2-digit",minute:"2-digit",timeZone:"UTC"}:{month:"short",day:"numeric",timeZone:"UTC"}).format(d);};
+    const label=(r)=>{const d=new Date(r.time_utc);return new Intl.DateTimeFormat(this._lang,trend.bucket_seconds===3600?{...this._clock(),hour:"2-digit",minute:"2-digit",timeZone:"UTC"}:{month:"short",day:"numeric",timeZone:"UTC"}).format(d);};
     return `<div class="chart"><div class="y-axis">${[max,max*.75,max*.5,max*.25,0].map(n=>`<span>${esc(this.n(n))}</span>`).join("")}</div><div class="chart-main"><div class="plot">
       ${rows.map(r=>{const f=number(r.failures)||0,b=number(r.bans)||0;return `<div class="bar-group" title="${esc(label(r)+" · "+metric("failures")+": "+f+" · "+metric("bans")+": "+b)}"><div class="bar failures" style="height:${Math.max(0,Math.min(100,f/max*100))}%"></div><div class="bar bans" style="height:${Math.max(0,Math.min(100,b/max*100))}%"></div></div>`;}).join("")}
       </div><div class="x-axis">${[0,Math.floor((rows.length-1)/2),rows.length-1].map(i=>`<span>${esc(label(rows[i]))}</span>`).join("")}</div></div></div><details class="chart-details"><summary>${esc(this.t("chartData"))}</summary><div class="table-scroll"><table><thead><tr><th>${esc(this.t("date"))} (UTC)</th><th>${esc(metric("failures"))}</th><th>${esc(metric("bans"))}</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(this.date(r.time_utc,false,true))}</td><td>${esc(this.n(r.failures))}</td><td>${esc(this.n(r.bans))}</td></tr>`).join("")}</tbody></table></div></details>`;
@@ -584,7 +603,7 @@ class VantagePointPanel extends HTMLElement {
     return `<div class="table-scroll"><table><thead><tr><th>${esc(t("ip"))}</th><th>${esc(t("country"))}</th><th class="right">${esc(t("failures"))}</th><th>${esc(t("score"))}</th>${compact?"":`<th>${esc(t("bans"))}</th><th>${esc(t("last"))}</th>`}</tr></thead><tbody>${rows.map(s=>`<tr><td>${this._ip(s.ip)}<small class="muted block">${esc(s.scope==="external"?t("scope_external"):t(s.scope))}</small></td><td><span class="country">${this._country(s.intelligence)}</span><small class="muted block truncate" title="${esc(s.intelligence?.profile?.isp)}">${esc(s.intelligence?.profile?.isp)}</small></td><td class="right numeric">${esc(this.n(s.failures))}</td><td>${this._score(s.intelligence)}</td>${compact?"":`<td class="numeric">${esc(this.n(s.bans))}</td><td class="nowrap">${esc(this.date(s.last_seen))}</td>`}</tr>`).join("")}</tbody></table></div>`;
   }
   _pagination(d){const t=k=>this.t(k),total=number(d.total)||0,page=number(d.page)||0,pages=Math.max(1,Math.ceil(total/(number(d.page_size)||25)));
-    return `<footer class="pagination"><span>${esc(this.n(total))} ${esc(t("total"))}</span><div><button class="button" data-action="previous" ${page<=0?"disabled":""}>${icon("chevron-left")}${esc(t("previous"))}</button><span>${esc(t("page"))} ${page+1} ${esc(t("of"))} ${pages}</span><button class="button" data-action="next" ${page+1>=pages?"disabled":""}>${esc(t("next"))}${icon("chevron-right")}</button></div></footer>`;}
+    return `<footer class="pagination"><span>${esc(this.n(total))} ${esc(t(total===1?"singleMatch":"total"))}</span><div><button class="button" data-action="previous" ${page<=0?"disabled":""}>${icon("chevron-left")}${esc(t("previous"))}</button><span>${esc(t("page"))} ${page+1} ${esc(t("of"))} ${pages}</span><button class="button" data-action="next" ${page+1>=pages?"disabled":""}>${esc(t("next"))}${icon("chevron-right")}</button></div></footer>`;}
   _alertList(rows=[]){
     if(!rows.length)return `<div class="empty">${esc(this.t("noAlerts"))}</div>`;
     const channelLabels={event:"eventChannel",persistent:"persistentChannel",notify:"notifyChannel",delivery:"deliveryChannel"};

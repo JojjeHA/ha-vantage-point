@@ -137,7 +137,8 @@
           "security_alerts": "Säkerhetsnotifieringar",
           "risk_thresholds": "Riskgränser och betrodda källor",
           "notification_sounds": "Notifieringsljud",
-          "automation_monitor": "Automation Monitor"
+          "automation_monitor": "Automation Monitor",
+          "automation_alerts": "Automationsnotiser"
         }
       },
       "security_alerts": {
@@ -218,6 +219,19 @@
           "automation_conflict": "Längsta tid mellan motsatta kommandon",
           "automation_excluded": "Undanta automationer"
         }
+      },
+      "automation_alerts": {
+        "title": "Automationsnotiser",
+        "description": "Välj vilka nya avvikelser som ska sammanfattas. Mottagare, språk och tysta timmar hämtas från säkerhetsnotiserna även när dessa är avstängda. Nattens notiser samlas till efter tysta timmar. Körfel använder ljudet för hög nivå och övriga använder medelnivå. Inga kritiska iOS-notiser. Testa från Automation Monitor → Översikt.",
+        "data": {
+          "auto_notify_enabled": "Aktivera automationsnotiser",
+          "auto_notify_error": "Körfel",
+          "auto_notify_burst": "Möjliga loopar",
+          "auto_notify_conflict": "Möjliga konflikter",
+          "auto_notify_idle30": "30 dagars inaktivitet",
+          "auto_notify_idle90": "90 dagars inaktivitet",
+          "auto_notify_minutes": "Minsta tid mellan sammanfattningar (minuter)"
+        }
       }
     },
     "error": {
@@ -232,7 +246,9 @@
       "preview_disabled": "Aktivera notifieringar först.",
       "preview_quiet": "Tysta timmar. Inget test har skickats eller köats.",
       "preview_no_target": "Ange först en notify-åtgärd.",
-      "preview_failed": "Testet kunde inte skickas. Kontrollera vald notify-åtgärd."
+      "preview_failed": "Testet kunde inte skickas. Kontrollera vald notify-åtgärd.",
+      "auto_select": "Välj minst en kontroll.",
+      "auto_target": "Välj en mottagare eller beständiga notiser under säkerhetsnotiser."
     }
   },
   "selector": {
