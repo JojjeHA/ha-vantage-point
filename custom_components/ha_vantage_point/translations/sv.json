@@ -136,7 +136,8 @@
           "ip_intelligence": "IP Intelligence",
           "security_alerts": "Säkerhetsnotifieringar",
           "risk_thresholds": "Riskgränser och betrodda källor",
-          "notification_sounds": "Notifieringsljud"
+          "notification_sounds": "Notifieringsljud",
+          "automation_monitor": "Automation Monitor"
         }
       },
       "security_alerts": {
@@ -169,14 +170,14 @@
       },
       "notification_sounds": {
         "title": "Notifieringsljud",
-        "description": "Standard använder telefonens vanliga inställningar. iOS och Android kräver en notify-åtgärd under säkerhetsnotiser. Välj plattform för att gå vidare. Om du väljer Standard och sparar avaktiveras anpassat ljud.",
+        "description": "Standard använder telefonens vanliga inställningar. iOS och Android kräver en notify-åtgärd under säkerhetsnotiser. Välj plattform för att gå vidare. Om du väljer Standard och sparar avaktiveras anpassat ljud. Både förhandslyssning och test från panelen hörs på mottagarens telefon.",
         "data": {
           "sound_mode": "Plattform"
         }
       },
       "ios_sounds": {
         "title": "Notifieringsljud för iOS",
-        "description": "Välj default eller ett importerat ljud. På iPhone öppnar du Companion App → Notifications → Sounds → System → Import system sounds. Tillgängliga ljud varierar. Du kan också skriva ett eget [ljudfilnamn]({sounds_url}) med filändelse.\n\nVolymreglaget gäller bara kritiska iOS-ljud, som kan höras även i tyst läge och Fokus. Tysta timmar gäller fortfarande. Välj förhandslyssning nedan för att prova innan du sparar.",
+        "description": "Du kan starta förhandslyssningen på datorn. Ljudet spelas upp på mottagarens telefon, inte i webbläsaren. En grupp skickar testet till alla medlemmar.\n\nVälj default eller ett importerat ljud. På iPhone öppnar du Companion App → Notifications → Sounds → System → Import system sounds. Tillgängliga ljud varierar. Du kan också skriva ett eget [ljudfilnamn]({sounds_url}) med filändelse.\n\nVolymreglaget gäller bara kritiska iOS-ljud, som kan höras även i tyst läge och Fokus. Tysta timmar gäller fortfarande. Välj förhandslyssning nedan för att prova innan du sparar.",
         "data": {
           "sound_medium": "Måttlig",
           "sound_high": "Hög",
@@ -198,7 +199,7 @@
       },
       "confirm_preview": {
         "title": "Bekräfta ljudtest",
-        "description": "Skicka {filename} på simulerad nivå {level} till alla mottagare i den sparade notify-åtgärden. Detta är en riktig testnotis. Kritiskt ljud kan åsidosätta tyst läge och Fokus. Tysta timmar blockerar testet. Lämna rutan tom och tryck på Skicka för att gå tillbaka utan att testa. Inga inställningar sparas.",
+        "description": "Lyssna på mottagarens telefon, inte på datorn. Skicka {filename} på simulerad nivå {level} till alla mottagare i den sparade notify-åtgärden. Detta är en riktig testnotis. Kritiskt ljud kan åsidosätta tyst läge och Fokus. Tysta timmar blockerar testet. Lämna rutan tom och tryck på Skicka för att gå tillbaka utan att testa. Inga inställningar sparas.",
         "data": {
           "confirm_send": "Skicka denna testnotis"
         }
@@ -207,6 +208,15 @@
         "title": "Home Assistant tog emot testet",
         "menu_options": {
           "ios_sounds": "Kontrollera telefonen. Gå tillbaka för att spara eller prova ett annat ljud."
+        }
+      },
+      "automation_monitor": {
+        "title": "Automation Monitor",
+        "description": "Markera täta starter och motsatta kommandon från olika automationer till samma entitet. Du avgör själv om de behöver åtgärdas. Undantagna automationer får inga nya detaljposter. Den totala starträknaren och tidigare historik behålls. En avstängning nollställer automationens inaktivitetstid.",
+        "data": {
+          "automation_burst": "Starter på 60 sekunder för möjlig loop",
+          "automation_conflict": "Längsta tid mellan motsatta kommandon",
+          "automation_excluded": "Undanta automationer"
         }
       }
     },

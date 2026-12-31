@@ -4,12 +4,12 @@
 
 [![Validate](https://github.com/JojjeHA/ha-vantage-point/actions/workflows/validate.yml/badge.svg)](https://github.com/JojjeHA/ha-vantage-point/actions/workflows/validate.yml)
 
-A local monitoring integration for Home Assistant. The current development build exposes twenty sensors on one device and a dedicated administrator security dashboard. Use the counts to see whether rejected requests, automation starts or logged errors are increasing.
+A local monitoring integration for Home Assistant. The current development build exposes twenty sensors on one device and an administrator dashboard with security and automation monitoring. Use the counts to see whether rejected requests, automation starts or logged errors are increasing.
 
 | Module | What the first beta measures |
 | --- | --- |
 | Checkpoint Charlie | Local, external and unclassified authentication failures, observed IP bans, local event history, source grouping, rolling security statistics, optional IP reputation, graded risk, grouped alerts and storage diagnostics |
-| Automation Monitor | Observed automation starts, including manual runs |
+| Automation Monitor | Per-automation activity, execution error logs, suspected loops and conflicting commands, 30/90-day inactivity |
 | System Monitor | Error and critical records from Home Assistant and custom components |
 | Watchdog | Whether the log handler is attached and the HTTP warning path appears enabled (1 = active, 0 = check configuration) |
 
@@ -19,7 +19,34 @@ A local monitoring integration for Home Assistant. The current development build
 2. Open **Settings → Devices & services → Add integration**. Search for **HA Vantage Point** and confirm.
 3. Open the device. Run an existing harmless automation and check the automation counter after 15 seconds. Reload the integration and check that the value is retained.
 
-Target version is Home Assistant 2026.3 or later. This project is in development. See [the roadmap](docs/ROADMAP.md) for planned capabilities.
+4. As an administrator, open **HA Vantage Point** in the sidebar. Switch between **Checkpoint Charlie** and **Automation Monitor** at the top. After a frontend update, refresh with **Ctrl + Shift + R** on Windows/Linux or **Cmd + Shift + R** on macOS if old labels or controls remain.
+
+Target version is Home Assistant 2026.3 or later. See [the roadmap](docs/ROADMAP.md) for planned capabilities.
+
+## Automation Monitor
+
+The module starts observing when this version loads. It is read-only and never disables or edits an automation. No external API or Recorder configuration is required. The existing Automation starts sensor continues counting all observed starts, including manual and excluded runs. Older aggregate totals cannot be split retrospectively by automation.
+
+| View | What to check |
+| --- | --- |
+| Overview | Enabled and loaded automation counts, starts, logged execution errors, suspected loops and conflicts. Select a metric to inspect the matching records. The chart uses UTC intervals for the past 24 hours or 7, 30 or 90 days. |
+| Automations | Search the current inventory by friendly name or entity ID. Sort by starts, name, logged errors, bursts or conflicts. Last observed start may precede the selected period. |
+| Findings | Filter by error, possible loop or possible conflict. Search by automation or target ID. For a conflict the earlier command is shown first. Check each automation's **Traces** at the displayed time before changing anything. |
+| Inactivity | Select 30 or 90 days of accumulated enabled observation time since the last start or reset. This threshold is independent of the chart period. The list starts empty. |
+
+### How to interpret findings
+
+- Starts come from observed automation_triggered events, including manual runs. Failed conditions before the action phase can produce no start. An observed start does not prove successful completion.
+- Errors count recognized outer automation execution error log records with an automation entity ID. This is partial coverage. Suppressed errors, missing-service repairs, errors handled within scripts and different log formats can be missed. Raw messages, variables and exception text are discarded.
+- A possible loop means at least 10 starts by the same automation within 60 seconds by default, reported at most once per minute per automation. Frequent scheduled work may be intentional.
+- A possible conflict means two different automation contexts issued opposing on/off or open/close commands to the same explicit entity ID within 30 seconds by default. The count belongs to the later automation. This is a command observation, not confirmation of a state change. Supported targets include lights, switches, input booleans, fans, covers, humidifiers, media players, sirens and automations. Indirect area/device targets, nested contexts, toggles, dimming and thermostat changes may be missed. Contexts are matched for up to one hour, with bounded in-memory tracking, reset on reload.
+- Observation time is sampled approximately once a minute. Time between restarts and sampling gaps over two minutes is excluded. Disabling, unavailability or exclusion resets coverage when observed. Changes while HA is offline cannot be detected. Entity IDs identify automations, so renaming an entity starts a new record and reusing an ID can carry old history. No schedule is inferred.
+
+Use **Settings → Devices & services → HA Vantage Point → Configure → Automation Monitor** to change the burst threshold, conflict window or exclusions. Exclusions affect future detail collection and the current inventory. Prior findings and historical totals remain until pruned. Dashboard lists display 25 rows per page.
+
+Local data is separate from security history in `.storage/ha_vantage_point_automations.db`. Up to 100,000 observations or 90 days are retained, whichever comes first. Coverage counters and last-start summaries persist separately for tracked entities. Entity IDs, timestamps, finding types, command direction and intervals can reveal household activity. No raw action payloads are stored. Protect backups. Data is buffered until a periodic flush, panel read or orderly shutdown. A crash or queue overflow can lose recent data. Removing the integration removes this database.
+
+**First check:** run an existing harmless automation once. Refresh **Automation Monitor → Automations**, search for its name and check the start count and timestamp. Reload the integration and confirm the count persists. Avoid manually running locks, doors, alarms or heating just to generate statistics.
 
 ## Interpreting the sensors
 
@@ -126,6 +153,8 @@ Four new sensors expose current risk, active risk indicator count, alert attempt
 - Optionally enable [iOS critical alerts](https://companion.home-assistant.io/docs/notifications/critical-notifications/) and allow Critical Alerts in the iPhone app permissions. These notifications may sound through mute and Focus. The minimum sound severity defaults to Critical. The volume slider only applies to critical sounds. Regular sounds follow device settings. Delivery thresholds and quiet hours are independent. Deferred summaries use ordinary sounds.
 
 ### Preview before saving
+
+**Listen on the receiving phone.** Both the options preview and the dashboard test can be started on a computer. The browser does not play audio. Every member of a notify group receives the test. A persistent Home Assistant notification alone cannot play a phone sound.
 
 1. Set **Next step** to **Preview – Medium**, **Preview – High** or **Preview – Critical**. Submit to review the filename and simulated level.
 2. Check **Send this test notification** and submit to send a real test to **all recipients** of the saved notify action using the proposed sound, critical threshold and volume. To cancel, submit with the box unchecked. A preview sends only to the configured action. It skips persistent notifications.

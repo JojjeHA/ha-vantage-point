@@ -136,7 +136,8 @@
           "ip_intelligence": "IP Intelligence",
           "security_alerts": "Security alerts",
           "risk_thresholds": "Risk thresholds and trusted sources",
-          "notification_sounds": "Notification sounds"
+          "notification_sounds": "Notification sounds",
+          "automation_monitor": "Automation Monitor"
         }
       },
       "security_alerts": {
@@ -169,14 +170,14 @@
       },
       "notification_sounds": {
         "title": "Notification sounds",
-        "description": "Standard uses the phone's normal settings. iOS and Android require a legacy notify action under Security alerts. Choose your platform to continue. Selecting Standard and submitting turns off custom delivery.",
+        "description": "Standard uses the phone's normal settings. iOS and Android require a legacy notify action under Security alerts. Choose your platform to continue. Selecting Standard and submitting turns off custom delivery. Both previews and dashboard tests play on the receiving phone.",
         "data": {
           "sound_mode": "Platform"
         }
       },
       "ios_sounds": {
         "title": "iOS notification sounds",
-        "description": "Choose default or select an imported sound. On the iPhone, open Companion App → Notifications → Sounds → System → Import system sounds. Availability varies. You can also enter an exact [sound filename]({sounds_url}) including the extension.\n\nOnly critical iOS sounds use the volume slider and can override mute and Focus. Quiet hours still apply. Choose a preview below to try a sound before saving.",
+        "description": "You can start a preview on your computer. The sound plays on the receiving phone, not in the browser. A group sends the test to every member.\n\nChoose default or select an imported sound. On the iPhone, open Companion App → Notifications → Sounds → System → Import system sounds. Availability varies. You can also enter an exact [sound filename]({sounds_url}) including the extension.\n\nOnly critical iOS sounds use the volume slider and can override mute and Focus. Quiet hours still apply. Choose a preview below to try a sound before saving.",
         "data": {
           "sound_medium": "Medium",
           "sound_high": "High",
@@ -198,7 +199,7 @@
       },
       "confirm_preview": {
         "title": "Confirm sound preview",
-        "description": "Send {filename} at simulated level {level} to all recipients of the saved notify action. This is a real test notification. Critical sound can override mute and Focus. Quiet hours block previews. Leave unchecked and submit to go back without sending. No settings are saved.",
+        "description": "Listen on the receiving phone, not the computer. Send {filename} at simulated level {level} to all recipients of the saved notify action. This is a real test notification. Critical sound can override mute and Focus. Quiet hours block previews. Leave unchecked and submit to go back without sending. No settings are saved.",
         "data": {
           "confirm_send": "Send this test notification"
         }
@@ -207,6 +208,15 @@
         "title": "Test accepted by Home Assistant",
         "menu_options": {
           "ios_sounds": "Check your phone. Return to sounds to save or try another."
+        }
+      },
+      "automation_monitor": {
+        "title": "Automation Monitor",
+        "description": "Flag frequent starts and opposing commands from different automations on the same target. These are review suggestions only. Excluded automations stop contributing new details. The global starts sensor and existing history are retained. Disabling an automation resets its inactivity timer.",
+        "data": {
+          "automation_burst": "Starts in 60 seconds for a possible loop",
+          "automation_conflict": "Maximum time between opposing commands",
+          "automation_excluded": "Exclude automations"
         }
       }
     },

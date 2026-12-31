@@ -11,7 +11,8 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.storage import Store
 
-from .automation_monitor import subscribe
+from .automation_data import DB_NAME as AUTO_DB
+from .automation_data import AutomationHistory
 from .checkpoint_charlie import normalized_address
 from .const import DOMAIN
 from .dashboard import async_setup_dashboard, register_panel, remove_panel
@@ -77,7 +78,8 @@ async def async_setup_entry(hass, entry):
     root.addHandler(monitor)
     entry.async_on_unload(lambda: root.removeHandler(monitor))
     entry.async_on_unload(monitor.close)
-    entry.async_on_unload(subscribe(hass, monitor))
+    runtime.automations.subscribe()
+    entry.async_on_unload(runtime.automations.stop)
     entry.async_on_unload(
         async_track_time_interval(hass, runtime.async_persist, timedelta(minutes=1))
     )
@@ -108,3 +110,5 @@ async def async_remove_entry(hass, entry):
     await Store(hass, 1, DOMAIN).async_remove()
     history = SecurityHistory(hass.config.path(".storage", DB_NAME))
     await hass.async_add_executor_job(history.remove)
+    activity = AutomationHistory(hass.config.path(".storage", AUTO_DB))
+    await hass.async_add_executor_job(activity.remove)

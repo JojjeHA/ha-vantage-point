@@ -4,6 +4,7 @@ import logging
 from collections import deque
 from uuid import uuid4
 
+from .automation_data import error_entity
 from .checkpoint_charlie import LOGGER, parse
 from .const import COUNTERS
 from .security_history import QUEUE_LIMIT
@@ -16,6 +17,8 @@ class Monitor(logging.Handler):
         self.counts = dict.fromkeys(COUNTERS, 0)
         self.pending = deque(maxlen=QUEUE_LIMIT)
         self.dropped = 0
+        self.auto_errors = deque(maxlen=QUEUE_LIMIT)
+        self.auto_dropped = 0
         self.security_stats = {}
         self.history_healthy = False
         if isinstance(saved, dict):
@@ -58,6 +61,13 @@ class Monitor(logging.Handler):
                 return self.dropped
             return self.security_stats.get(key)
 
+    def take_automation_errors(self):
+        with self.lock:
+            result = list(self.auto_errors), self.auto_dropped
+            self.auto_errors.clear()
+            self.auto_dropped = 0
+            return result
+
     def emit(self, record):
         if record.name == LOGGER and record.levelno == logging.WARNING:
             try:
@@ -76,3 +86,8 @@ class Monitor(logging.Handler):
                     self.pending.append(event)
         elif is_error(record):
             self.increment("errors")
+            if key := error_entity(record):
+                with self.lock:
+                    if len(self.auto_errors) == QUEUE_LIMIT:
+                        self.auto_dropped += 1
+                    self.auto_errors.append((record.created, key))

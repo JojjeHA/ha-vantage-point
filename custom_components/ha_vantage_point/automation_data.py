@@ -1,0 +1,340 @@
+"""Bounded local automation observations. No raw action data, traces or log messages."""
+
+import re
+import sqlite3
+from collections import OrderedDict, deque
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+DB_NAME = "ha_vantage_point_automations.db"
+DAY = 86400
+LIMIT = 100000
+QUEUE = 4096
+VIEWS = ("activity", "inventory", "findings", "inactivity")
+TYPES = ("all", "error", "burst", "conflict")
+ID = re.compile(r"automation\.[a-z0-9_]{1,250}")
+TARGET = re.compile(
+    r"(light|switch|fan|input_boolean|automation|cover|humidifier|siren|media_player)\.[a-z0-9_]{1,250}"
+)
+COMMANDS = {
+    "turn_on": "on",
+    "turn_off": "off",
+    "open_cover": "open",
+    "close_cover": "close",
+}
+OPPOSITE = {"on": "off", "off": "on", "open": "close", "close": "open"}
+
+
+def utc(ts):
+    return datetime.fromtimestamp(ts, UTC).isoformat() if ts is not None else None
+
+
+def error_entity(record):
+    """Match only the outer automation execution error, not every nested action."""
+    if not (
+        record.name == "homeassistant.components.automation"
+        or record.name.startswith("homeassistant.components.automation.")
+    ) or not isinstance(record.msg, str):
+        return None
+    if not isinstance(record.args, tuple) or not record.args:
+        return None
+    if not record.msg.startswith(
+        ("Error while executing automation %s", "While executing automation %s")
+    ):
+        return None
+    entity = record.args[0]
+    return entity if isinstance(entity, str) and ID.fullmatch(entity) else None
+
+
+def bounded(mapping, key, value):
+    mapping[key] = value
+    mapping.move_to_end(key)
+    if len(mapping) > QUEUE:
+        mapping.popitem(last=False)
+
+
+class Activity:
+    """All mutations run on HA's event loop."""
+
+    def __init__(self, options):
+        def setting(key, default, low, high):
+            v = options.get(key, default)
+            return v if type(v) is int and low <= v <= high else default
+
+        self.threshold = setting("automation_burst", 10, 3, 100)
+        self.window = setting("automation_conflict", 30, 1, 300)
+        self.excluded = set(options.get("automation_excluded", []) or [])
+        self.pending = deque(maxlen=QUEUE)
+        self.dropped = 0
+        self.contexts = OrderedDict()
+        self.targets = OrderedDict()
+        self.recent = OrderedDict()
+        self.resets = set()
+
+    def add(self, ts, entity, kind, other=None, target=None, detail=None):
+        if len(self.pending) == QUEUE:
+            self.dropped += 1
+        self.pending.append((uuid4().hex, ts, entity, kind, other, target, detail))
+
+    def start(self, entity, context, ts):
+        if (
+            not isinstance(entity, str)
+            or not ID.fullmatch(entity)
+            or entity in self.excluded
+        ):
+            return
+        self.add(ts, entity, "start")
+        self.resets.add(entity)
+        if context:
+            bounded(self.contexts, context, (entity, ts))
+        times, last = self.recent.get(entity, (deque(maxlen=self.threshold), None))
+        times.append(ts)
+        if (
+            len(times) == self.threshold
+            and ts - times[0] <= 60
+            and (last is None or ts - last >= 60)
+        ):
+            self.add(ts, entity, "burst", detail=str(self.threshold))
+            last = ts
+        bounded(self.recent, entity, (times, last))
+
+    def command(self, context, domain, service, targets, ts):
+        if context not in self.contexts or service not in COMMANDS:
+            return
+        entity, started = self.contexts[context]
+        if not 0 <= ts - started <= 3600:
+            return
+        if isinstance(targets, str):
+            targets = [targets]
+        if not isinstance(targets, (list, tuple)):
+            return
+        action = COMMANDS[service]
+        for target in targets[:100]:
+            if not isinstance(target, str) or not TARGET.fullmatch(target):
+                continue
+            if domain not in ("homeassistant", target.partition(".")[0]):
+                continue
+            prev = self.targets.get(target)
+            if prev:
+                owner, prior, stamp = prev
+                if (
+                    owner != entity
+                    and OPPOSITE[prior] == action
+                    and 0 <= ts - stamp <= self.window
+                ):
+                    self.add(
+                        ts,
+                        entity,
+                        "conflict",
+                        owner,
+                        target,
+                        f"{prior} → {action} · {ts - stamp:.1f} s",
+                    )
+            bounded(self.targets, target, (entity, action, ts))
+
+
+class AutomationHistory:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.previous = None
+        self.previous_enabled = set()
+
+    def write(self, rows, enabled, resets, now):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.path.exists():
+            self.path.touch(mode=0o600, exist_ok=True)
+        elapsed = now - self.previous if self.previous is not None else 0
+        if not 0 <= elapsed <= 120:
+            elapsed = 0
+        with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY, ts REAL, entity TEXT, kind TEXT, other TEXT, target TEXT, detail TEXT)"
+            )
+            db.execute("CREATE INDEX IF NOT EXISTS act_time ON activity(ts)")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS coverage(entity TEXT PRIMARY KEY, seconds REAL, last_start REAL, touched REAL)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS limits(id INTEGER PRIMARY KEY, trimmed REAL)"
+            )
+            db.executemany("INSERT OR IGNORE INTO activity VALUES(?,?,?,?,?,?,?)", rows)
+            db.execute("DELETE FROM activity WHERE ts<?", (now - 90 * DAY,))
+            cutoff = db.execute(
+                "SELECT ts FROM activity ORDER BY ts DESC LIMIT 1 OFFSET ?", (LIMIT,)
+            ).fetchone()
+            if cutoff:
+                db.execute(
+                    "DELETE FROM activity WHERE rowid IN (SELECT rowid FROM activity ORDER BY ts DESC, rowid DESC LIMIT -1 OFFSET ?)",
+                    (LIMIT,),
+                )
+                db.execute("INSERT OR REPLACE INTO limits VALUES(1,?)", cutoff)
+            last = {r[2]: r[1] for r in rows if r[3] == "start"}
+            old = {
+                key: secs
+                for key, secs in db.execute("SELECT entity,seconds FROM coverage")
+            }
+            for key in (self.previous_enabled | resets) - enabled:
+                if old.get(key):
+                    db.execute("UPDATE coverage SET seconds=0 WHERE entity=?", (key,))
+            for key in enabled | last.keys():
+                value = 0
+                if (
+                    key in enabled
+                    and key in old
+                    and key not in resets
+                    and key not in last
+                ):
+                    value = old[key] + (elapsed if key in self.previous_enabled else 0)
+                db.execute(
+                    """INSERT INTO coverage VALUES(?,?,?,?) ON CONFLICT(entity)
+                  DO UPDATE SET seconds=excluded.seconds,last_start=COALESCE(excluded.last_start,coverage.last_start),touched=excluded.touched""",
+                    (key, value, last.get(key), now),
+                )
+            db.execute("DELETE FROM coverage WHERE touched<?", (now - 90 * DAY,))
+        self.previous = now
+        self.previous_enabled = enabled
+
+    def report(self, inventory, query, now):
+        days = query["days"]
+        view = query["view"]
+        term = query.get("search", "").strip().casefold()
+        kind = query.get("kind", "all")
+        if view not in VIEWS or days not in (1, 7, 30, 90) or kind not in TYPES:
+            raise ValueError("Invalid automation view")
+        start = now - days * DAY
+        step = 3600 if days == 1 else 86400 if days <= 30 else 7 * DAY
+        origin = int(start // step) * step
+        buckets = [
+            {"time_utc": utc(i), "starts": 0, "errors": 0}
+            for i in range(origin, int(now) + 1, step)
+        ]
+        with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN")
+            coverage = {r["entity"]: r for r in db.execute("SELECT * FROM coverage")}
+            counts = {
+                r["entity"]: r
+                for r in db.execute(
+                    """SELECT entity,sum(kind='start') starts,sum(kind='error') errors,
+                sum(kind='burst') bursts,sum(kind='conflict') conflicts FROM activity WHERE ts BETWEEN ? AND ? GROUP BY entity""",
+                    (start, now),
+                )
+            }
+            for r in db.execute(
+                """SELECT CAST((ts-?)/? AS INTEGER) bucket,sum(kind='start') starts,sum(kind='error') errors
+              FROM activity WHERE ts BETWEEN ? AND ? GROUP BY bucket""",
+                (origin, step, start, now),
+            ):
+                buckets[r["bucket"]].update(starts=r["starts"], errors=r["errors"])
+            trimmed = db.execute(
+                "SELECT trimmed FROM limits WHERE trimmed>=?", (start,)
+            ).fetchone()
+            items = []
+            for key, (name, state) in inventory.items():
+                c = coverage.get(key)
+                stats = counts.get(key)
+                observed = int(c["seconds"] // DAY) if c and state == "on" else 0
+                items.append(
+                    dict(
+                        entity=key,
+                        name=name,
+                        state=state,
+                        observed=observed,
+                        last=utc(c["last_start"]) if c else None,
+                        **{
+                            k: stats[k] if stats else 0
+                            for k in ("starts", "errors", "bursts", "conflicts")
+                        },
+                    )
+                )
+            summary = {
+                k: sum(r[k] for r in counts.values())
+                for k in ("starts", "errors", "bursts", "conflicts")
+            }
+            summary.update(
+                total=len(items),
+                enabled=sum(r["state"] == "on" for r in items),
+                idle30=sum(r["observed"] >= 30 for r in items),
+                idle90=sum(r["observed"] >= 90 for r in items),
+            )
+            page = query.get("page", 0)
+            if view == "findings":
+                clauses = ["ts BETWEEN ? AND ?", "kind!='start'"]
+                params = [start, now]
+                if kind != "all":
+                    clauses.append("kind=?")
+                    params.append(kind)
+                if term:
+                    db.create_function(
+                        "matches",
+                        1,
+                        lambda key: int(
+                            bool(key)
+                            and term
+                            in (key + " " + inventory.get(key, ("",))[0]).casefold()
+                        ),
+                    )
+                    clauses.append(
+                        "(matches(entity) OR matches(other) OR matches(target))"
+                    )
+                where = " AND ".join(clauses)
+                total = db.execute(
+                    "SELECT count(*) FROM activity WHERE " + where, params
+                ).fetchone()[0]
+                page = min(page, max(0, (total - 1) // 25))
+                items = []
+                for row in db.execute(
+                    "SELECT * FROM activity WHERE "
+                    + where
+                    + " ORDER BY ts DESC,rowid DESC LIMIT 25 OFFSET ?",
+                    [*params, page * 25],
+                ):
+                    r = dict(row)
+                    r["time"] = utc(r.pop("ts"))
+                    for key in ("entity", "other"):
+                        r[key + "_name"] = inventory.get(r[key], (r[key],))[0]
+                    items.append(r)
+            else:
+                items = [
+                    r
+                    for r in items
+                    if term in (r["name"] + " " + r["entity"]).casefold()
+                ]
+                if view == "inactivity":
+                    items = [r for r in items if r["observed"] >= query.get("idle", 30)]
+                if view == "activity":
+                    items = [r for r in items if r["starts"]]
+                order = (
+                    "observed" if view == "inactivity" else query.get("order", "starts")
+                )
+                items.sort(
+                    key=lambda r: (
+                        -r[order] if order != "name" else 0,
+                        r["name"].casefold(),
+                        r["entity"],
+                    )
+                )
+                total = len(items)
+                page = min(page, max(0, (total - 1) // 25))
+                items = (
+                    items[page * 25 : page * 25 + 25]
+                    if view != "activity"
+                    else items[:6]
+                )
+        return dict(
+            view=view,
+            generated_at=utc(now),
+            summary=summary,
+            items=items,
+            page=page,
+            page_size=25,
+            total=total,
+            trimmed=bool(trimmed),
+            trend={"bucket_seconds": step, "buckets": buckets},
+        )
+
+    def remove(self):
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            Path(str(self.path) + suffix).unlink(missing_ok=True)

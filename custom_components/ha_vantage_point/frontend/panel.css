@@ -192,3 +192,16 @@ dd {margin:0;font-size:13px;font-weight:550;overflow-wrap:anywhere}
 .test-controls .button {background:var(--vp-accent-soft);color:var(--vp-accent);font-weight:650;min-height:38px}
 .test-controls [role=status] {flex:1 1 190px;line-height:1.5}
 .test-controls [role=status]:empty {display:none}
+.modules {display:flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:12px;background:var(--vp-card);border:1px solid var(--vp-border);width:fit-content;margin-bottom:20px}
+.modules button {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:none;border-radius:8px;padding:7px 14px;background:none;color:var(--vp-muted);font-weight:600;font-size:13px}
+.modules button[aria-pressed=true] {background:var(--vp-accent-soft);color:var(--vp-accent)}
+.auto-banner {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:14px 18px}
+.auto-banner>div {display:flex;align-items:center;gap:9px}
+.auto-banner ha-icon {color:var(--vp-accent)}
+.auto-metric {text-align:left;color:inherit}
+.auto-metric:hover {border-color:var(--vp-accent)}
+.auto-table td {max-width:380px;overflow-wrap:anywhere;line-height:1.55}
+.auto-table td:first-child {min-width:175px}
+.auto-table .mono {overflow-wrap:anywhere}
+.auto-table .flagged {color:var(--vp-yellow)}
+@media(max-width:600px){.modules {width:100%;flex-wrap:nowrap}.modules button{flex:1;padding:6px 4px;font-size:12px}.modules ha-icon{display:none}.auto-banner{padding:10px 12px}.auto-table td{min-width:85px}.auto-table .pill{white-space:normal}}

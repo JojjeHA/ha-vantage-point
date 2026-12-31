@@ -11,6 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from .abuseipdb import AbuseIPDB
 from .alert_delivery import AlertDelivery
+from .automation_monitor import AutomationMonitor
 from .const import DOMAIN, INTEL_API_KEY, INTEL_DAILY_LIMIT, INTEL_ENABLED
 from .ip_intelligence import (
     DEFAULT_DAILY_LIMIT,
@@ -32,6 +33,7 @@ class Runtime:
         self.hass = hass
         self.store = store
         self.monitor = Monitor(saved)
+        self.automations = AutomationMonitor(hass, self.monitor, options)
         self.saved = self.monitor.snapshot()
         self.history = SecurityHistory(hass.config.path(".storage", DB_NAME))
         self.lock = asyncio.Lock()
@@ -93,6 +95,7 @@ class Runtime:
 
     async def _persist(self):
         history_ok = await self._flush_history()
+        await self.automations.flush(close=not self.active)
         data = self.monitor.snapshot()
         if data != self.saved:
             await self.store.async_save(data)
@@ -196,6 +199,7 @@ class Runtime:
     async def async_close(self):
         async with self.lock:
             self.active = False
+            self.automations.stop()
             self.intelligence.stop()
             self.alerts.stop()
             for task in (self.intel_task, self.alert_task):

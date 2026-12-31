@@ -12,7 +12,9 @@ The four modules share a local runtime. Aggregate sensors and the Checkpoint Cha
 
 ## Automation Monitor
 
-Add per-automation history, execution errors, durations, skipped runs, conflicting actions and loop detection. Flag inactivity after 30 or 90 observed days and account for disabled rules and monitoring gaps. Support expected schedules, thresholds and exemptions. Never disable automations automatically.
+Implemented: per-automation starts, recognized execution error logs, UTC charts, inventory search, threshold-based possible loops, opposing command detection, exclusions and enabled-time inactivity at 30/90 days. The admin panel is shared with Checkpoint Charlie.
+
+Planned: trace-based outcomes and durations, skipped runs, expected schedules, richer conflict detection, baseline anomalies and optional notifications. Never disable automations automatically.
 
 ## System Monitor
 
@@ -20,4 +22,4 @@ Group repeated errors, identify new incidents, track recovery and reauthenticati
 
 ## Watchdog and shared UI
 
-Add checks for storage, ingestion, retention, dropped events and external provider availability. The administrator sidebar panel is implemented for Checkpoint Charlie. Expand it with Automation Monitor, System Monitor and Watchdog views, separate module settings, localized notifications and sanitized automation events. Independent outage detection requires an external monitor.
+Add checks for storage, ingestion, retention, dropped events and external provider availability. The administrator sidebar panel is implemented for Checkpoint Charlie. Expand it with System Monitor and Watchdog views, separate module settings, localized notifications and sanitized automation events. Independent outage detection requires an external monitor.
