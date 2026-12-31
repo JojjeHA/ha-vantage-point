@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Start monitoring. Authentication failures and observed bans are stored locally with IP addresses and redacted route and client labels for up to 90 days (maximum 50,000 records). External IP lookups are disabled by default."
+        "description": "Start local monitoring. For up to 90 days, HA Vantage Point stores up to 50,000 security events with IP addresses and redacted route and client labels, plus up to 100,000 automation observations with entity IDs and timestamps. Counters, last starts and settings can persist longer. External IP lookups and notifications are off by default."
       }
     },
     "abort": {
@@ -143,7 +143,7 @@
       },
       "security_alerts": {
         "title": "Security alerts",
-        "description": "Alerts are off by default. Risk is assessed locally regardless. When enabled, a sanitized event is emitted for each grouped alert. Choose persistent notification and optionally one notifier. Quiet-hours summaries are deferred; critical risk can bypass quiet hours only when enabled here. This does not activate OS critical sounds. For a YAML group, enter e.g. notify.notify_johannes in the legacy action field and leave the entity empty. Changing the action resets audio mode.",
+        "description": "Alerts are off by default. Risk is assessed locally regardless. When enabled, a sanitized event is emitted for each grouped alert. Choose persistent notification and optionally one notifier. Quiet-hours summaries are deferred; critical risk can bypass quiet hours only when enabled here. This does not activate OS critical sounds. For a YAML group, enter e.g. notify.household in the legacy action field and leave the entity empty. Changing the action resets audio mode.",
         "data": {
           "alerts_enabled": "Enable security alerts",
           "alerts_min_severity": "Minimum risk level to notify",

@@ -121,3 +121,30 @@ def test_sound_flow_translations():
             "preview_" + status in data["options"]["error"]
             for status in ("quiet", "wait", "failed", "disabled", "no_target")
         )
+
+
+def test_release_documentation():
+    """Catch missing release assets and mismatched changelog entries."""
+    version = read(COMP / "manifest.json")["version"]
+    notes = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+    assert notes.count(f"## {version}") == 1
+    assert (ROOT / "LICENSE").is_file()
+    assert (ROOT / "docs" / "ROADMAP.md").is_file()
+    for path in ("frontend/panel.css", "frontend/panel.js", "brand/icon.png"):
+        assert (COMP / path).is_file()
+    for path in ("strings.json", "translations/en.json", "translations/sv.json"):
+        setup = read(COMP / path)["config"]["step"]["user"]["description"]
+        assert "90" in setup and "100000" in setup.replace(",", "").replace(" ", "")
+
+
+def test_options_translation_keys():
+    """Compare every options form and selector with the source language."""
+
+    def paths(value):
+        if not isinstance(value, dict):
+            return {()}
+        return {(key, *tail) for key, child in value.items() for tail in paths(child)}
+
+    expected = paths(read(COMP / "strings.json"))
+    for lang in ("sv", "en"):
+        assert paths(read(COMP / "translations" / f"{lang}.json")) == expected

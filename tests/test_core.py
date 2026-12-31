@@ -338,13 +338,13 @@ def test_security_alert_options():
             valid = form["data_schema"](
                 {
                     "alerts_enabled": True,
-                    "alerts_notify_action": "notify.notify_johannes",
+                    "alerts_notify_action": "notify.household",
                 }
             )
             result = await flow.async_step_security_alerts(valid)
             assert result["data"]["alerts_enabled"] is True
             assert result["data"]["abuseipdb_api_key"] == "existing-secret"
-            assert result["data"]["alerts_notify_action"] == "notify.notify_johannes"
+            assert result["data"]["alerts_notify_action"] == "notify.household"
             result = await flow.async_step_security_alerts(
                 {"alerts_notify_action": "switch.turn_on"}
             )
@@ -397,7 +397,7 @@ def test_security_alert_lifecycle(tmp_path):
         hass.services.async_register(
             "persistent_notification", "create", collect_notice
         )
-        hass.services.async_register("notify", "notify_johannes", collect_mobile)
+        hass.services.async_register("notify", "household", collect_mobile)
         unsub = hass.bus.async_listen(
             ALERT_EVENT, lambda event: received.append(dict(event.data))
         )
@@ -408,7 +408,7 @@ def test_security_alert_lifecycle(tmp_path):
             options={
                 "alerts_enabled": True,
                 "alerts_quiet_enabled": False,
-                "alerts_notify_action": "notify.notify_johannes",
+                "alerts_notify_action": "notify.household",
                 "alerts_language": "sv",
             },
             async_on_unload=cleanup.append,

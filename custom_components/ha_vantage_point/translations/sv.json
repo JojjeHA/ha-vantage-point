@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Starta övervakning. Autentiseringsfel och observerade IP-blockeringar sparas lokalt med IP-adresser och filtrerade sökvägs- och klientetiketter i upp till 90 dagar (maximalt 50 000 poster). Externa IP-uppslag är inaktiverade som standard."
+        "description": "Starta lokal övervakning. I upp till 90 dagar sparas högst 50 000 säkerhetshändelser med IP-adresser och filtrerade sökvägs- och klientuppgifter samt 100 000 automationshändelser med entitets-ID och tidpunkter. Räknare, senaste start och inställningar kan sparas längre. Externa IP-uppslag och notiser är avstängda från början."
       }
     },
     "abort": {
@@ -143,7 +143,7 @@
       },
       "security_alerts": {
         "title": "Säkerhetsnotifieringar",
-        "description": "Notifieringar är avstängda som standard. Riskbedömningen görs lokalt oavsett. Vid aktivering skickas en filtrerad händelse per grupperad notifiering. Välj beständig notifiering och eventuellt en notifierare. Notiser under tysta timmar skjuts upp; kritisk risk kan gå förbi tysta timmar bara om det aktiveras här. Detta aktiverar inte kritiska ljud i operativsystemet. För en YAML-grupp skriver du exempelvis notify.notify_johannes i åtgärdsfältet och lämnar entitetsfältet tomt. Byte av åtgärd återställer ljudläget.",
+        "description": "Notifieringar är avstängda som standard. Riskbedömningen görs lokalt oavsett. Vid aktivering skickas en filtrerad händelse per grupperad notifiering. Välj beständig notifiering och eventuellt en notifierare. Notiser under tysta timmar skjuts upp; kritisk risk kan gå förbi tysta timmar bara om det aktiveras här. Detta aktiverar inte kritiska ljud i operativsystemet. För en YAML-grupp skriver du exempelvis notify.household i åtgärdsfältet och lämnar entitetsfältet tomt. Byte av åtgärd återställer ljudläget.",
         "data": {
           "alerts_enabled": "Aktivera säkerhetsnotifieringar",
           "alerts_min_severity": "Lägsta risknivå för notifiering",

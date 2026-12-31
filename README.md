@@ -4,28 +4,59 @@
 
 [![Validate](https://github.com/JojjeHA/ha-vantage-point/actions/workflows/validate.yml/badge.svg)](https://github.com/JojjeHA/ha-vantage-point/actions/workflows/validate.yml)
 
-A local monitoring integration for Home Assistant. The current development build exposes twenty sensors on one device and an administrator dashboard with security and automation monitoring. Use the counts to see whether rejected requests, automation starts or logged errors are increasing.
+**v0.1.0b1 · First public beta** · Home Assistant Core 2026.3.0 or later
 
-| Module | What the first beta measures |
+HA Vantage Point helps you investigate failed sign-ins, automation errors and overlapping commands. Open the administrator panel to see when something happened and which automation or IP address was involved. Monitoring starts at installation. No external account or Recorder changes are required.
+
+| Module | Available in this beta |
 | --- | --- |
-| Checkpoint Charlie | Local, external and unclassified authentication failures, observed IP bans, local event history, source grouping, rolling security statistics, optional IP reputation, graded risk, grouped alerts and storage diagnostics |
-| Automation Monitor | Per-automation activity, execution error logs, suspected loops and conflicting commands, 30/90-day inactivity |
-| System Monitor | Error and critical records from Home Assistant and custom components |
-| Watchdog | Whether the log handler is attached and the HTTP warning path appears enabled (1 = active, 0 = check configuration) |
+| Checkpoint Charlie | Dashboard for rejected authentication, observed bans, local risk indicators, optional AbuseIPDB profiles and security alerts |
+| Automation Monitor | Dashboard for starts, logged errors, possible loops and conflicts, 30/90-day inactivity, exceptions and optional notifications |
+| System Monitor | Sensor counting Home Assistant and custom component errors |
+| Watchdog | Sensor checking the logging hook and warning level |
+
+The two dashboards share one sidebar entry. The integration also creates one device with 20 sensors. System Monitor and Watchdog have no separate dashboard yet. See the [roadmap](docs/ROADMAP.md) and [release notes](CHANGELOG.md).
+
+**Before you install** · This is an observation tool. It cannot confirm an intrusion, detect every failed run, block addresses or repair automations. It stores IP addresses and automation activity locally. External lookups and notifications start disabled. Read [Privacy](#privacy) before enabling optional services.
 
 ## Installation
 
-1. In HACS, open **Custom repositories** and add `https://github.com/JojjeHA/ha-vantage-point` as **Integration**. Download the integration and restart Home Assistant. For manual installation, copy only `custom_components/ha_vantage_point` into your configuration's `custom_components` folder and restart.
-2. Open **Settings → Devices & services → Add integration**. Search for **HA Vantage Point** and confirm.
-3. Open the device. Run an existing harmless automation and check the automation counter after 15 seconds. Reload the integration and check that the value is retained.
+### HACS custom repository
 
-4. As an administrator, open **HA Vantage Point** in the sidebar. Switch between **Checkpoint Charlie** and **Automation Monitor** at the top. After a frontend update, refresh with **Ctrl + Shift + R** on Windows/Linux or **Cmd + Shift + R** on macOS if old labels or controls remain.
+1. Open **HACS → ⋮ → Custom repositories**. Add `https://github.com/JojjeHA/ha-vantage-point` and choose **Integration**.
+2. Open **HA Vantage Point** in HACS. If **v0.1.0b1** is available, select it, download and restart Home Assistant. If HACS does not offer this pre-release, use the manual instructions below.
 
-Target version is Home Assistant 2026.3 or later. See [the roadmap](docs/ROADMAP.md) for planned capabilities.
+### Manual installation
+
+1. Download the source archive for the [v0.1.0b1 release](https://github.com/JojjeHA/ha-vantage-point/releases/tag/v0.1.0b1) and extract it.
+2. Copy the complete `custom_components/ha_vantage_point` folder into your Home Assistant configuration directory. Check that `custom_components/ha_vantage_point/manifest.json` exists alongside `frontend/`, `brand/` and `translations/`. Restart Home Assistant.
+
+### First run
+
+1. Go to **Settings → Devices & services → Add integration**, search for **HA Vantage Point** and confirm the storage notice.
+2. As an administrator, open **HA Vantage Point** in the sidebar. In **Checkpoint Charlie → Overview**, check **Log monitoring** and **History storage**. Zero events and disabled optional services are expected at first.
+3. In **Automation Monitor → Automations**, search for an enabled automation. After its next normal run, refresh and check **Starts** and **Last observed start**. There is no historical import.
+
+### Choose what to enable
+
+| Goal | Where to start |
+| --- | --- |
+| Review rejected requests | [Security dashboard](#security-dashboard) |
+| Look up public IP addresses | [IP Intelligence](#ip-intelligence-optional) |
+| Configure destinations and quiet hours | [Security alerts](#security-alerts) |
+| Test a phone sound | [Notification sounds](#notification-sounds-and-testing) |
+| Investigate frequent starts | [Automation Monitor](#automation-monitor) |
+| Receive summaries of automation issues | [Automation notifications](#automation-notifications) |
+
+### Updating and troubleshooting
+
+Back up your configuration first. Update the integration files, restart Home Assistant and keep the existing config entry. Removing the entry deletes the integration's local history. If the panel shows old labels after an update, refresh with **Ctrl + Shift + R** on Windows/Linux or **Cmd + Shift + R** on macOS. If the panel is missing, verify administrator access and check **Settings → System → Logs** for `ha_vantage_point`.
+
+If a notification fails, verify the destination and quiet hours. Test the saved settings from the relevant dashboard. Delivery to a phone depends on the receiving app and device. When [reporting an issue](https://github.com/JojjeHA/ha-vantage-point/issues), include Core and integration versions and steps to reproduce. Remove IP addresses, tokens, private entity names and personal details from logs and screenshots.
 
 ## Automation Monitor
 
-The module starts observing when this version loads. It observes automations without disabling or editing them. No external API or Recorder configuration is required. The existing Automation starts sensor continues counting all observed starts, including manual and excluded runs. Older aggregate totals cannot be split retrospectively by automation.
+The module starts observing when the integration loads. It observes automations without disabling or editing them. No external API or Recorder configuration is required. The existing Automation starts sensor continues counting all observed starts, including manual and excluded runs. Older aggregate totals cannot be split retrospectively by automation.
 
 | View | What to check |
 | --- | --- |
@@ -37,7 +68,7 @@ The module starts observing when this version loads. It observes automations wit
 
 ### Automation notifications
 
-1. In **Settings → Devices & services → HA Vantage Point → Configure → Security alerts**, check the shared destinations, language and quiet hours. For a YAML notify group such as `notify.notify_johannes`, use the legacy action field and leave the entity selector empty. A persistent notification appears only in Home Assistant. Changing shared settings affects both modules.
+1. In **Settings → Devices & services → HA Vantage Point → Configure → Security alerts**, check the shared destinations, language and quiet hours. For a YAML notify group such as `notify.household`, use the legacy action field and leave the entity selector empty. A persistent notification appears only in Home Assistant. Changing shared settings affects both modules.
 2. Open **Configure → Automation notifications**. Delivery is off by default and has its own switch. You can leave security delivery off. Choose any combination of execution errors, possible loops, possible conflicts and crossings of 30 or 90 observed inactive days. The three finding types are preselected. Inactivity notifications are optional and only fire on a new threshold crossing.
 3. Pick the minimum time between summaries (5–1440 minutes, default 30). On its minute cycle the monitor combines new observations into a single summary with counts only. No automation names, entity IDs, raw errors or action data are included. Use **Findings** and **Inactivity** in the administrator dashboard for details.
 4. Save, then open **Automation Monitor → Overview**. Choose **Medium** or **High** and press **Send test notification**. All configured recipients receive the test. Listen on the receiving phone. A test does not consume the delivery interval, introduce findings or flush pending notices. A successful service call confirms acceptance by Home Assistant only.
@@ -174,7 +205,7 @@ Four new sensors expose current risk, active risk indicator count, alert attempt
 
 ## Notification sounds and testing
 
-1. Open **Settings → Devices & services → HA Vantage Point → Configure → Security alerts**. Enable delivery and choose a destination. For a YAML notify group such as `notify.notify_johannes`, enter the action name in **Optional legacy notify action** and leave **Optional notify entity** empty. Verify the group forwards Companion App data. Changing the action resets audio mode to standard.
+1. Open **Settings → Devices & services → HA Vantage Point → Configure → Security alerts**. Enable delivery and choose a destination. For a YAML notify group such as `notify.household`, enter the action name in **Optional legacy notify action** and leave **Optional notify entity** empty. Verify the group forwards Companion App data. Changing the action resets audio mode to standard.
 2. Open **Configure → Notification sounds**. Standard mode preserves existing behavior and supports notify entities. The iOS and Android options require a compatible legacy notify action. One platform applies to the whole destination. For mixed groups use standard mode or separate automations.
 3. Choose **iOS** and submit to open three editable dropdowns, or choose **Android** to enter channel names. On Android leave fields blank for the default channel and control sound and volume in Android settings. Channel names and iOS filenames are stored separately when switching platforms.
 
@@ -192,7 +223,7 @@ Four new sensors expose current risk, active risk indicator count, alert attempt
 1. Set **Next step** to **Preview – Medium**, **Preview – High** or **Preview – Critical**. Submit to review the filename and simulated level.
 2. Check **Send this test notification** and submit to send a real test to **all recipients** of the saved notify action using the proposed sound, critical threshold and volume. To cancel, submit with the box unchecked. A preview sends only to the configured action. It skips persistent notifications.
 3. Check the phone, then choose the return option to continue editing. The draft stays available in this flow. Select **Save settings** under **Next step** and submit to keep changes. Closing the flow discards the draft.
-4. To test the full saved configuration including persistent notifications, use **HA Vantage Point → Alerts → Send test notification**. The success message means Home Assistant accepted the calls. Check the receiving device for actual delivery and sound.
+4. To test the full saved configuration including persistent notifications, use **HA Vantage Point → Checkpoint Charlie → Alerts → Send test notification**. The success message means Home Assistant accepted the calls. Check the receiving device for actual delivery and sound.
 
 Tests require an administrator and enabled alert delivery. Quiet hours block tests even if critical bypass is enabled. No test is queued for later. Tests share a five-second minimum interval and do not emit the integration's alert event, use the real cooldown or write to security history. The dashboard uses a separate persistent test ID.
 
@@ -213,17 +244,19 @@ Choose the past 24 hours, 7, 30 or 90 days. The risk indicator always describes 
 
 The panel follows Home Assistant's light/dark theme and supports English and Swedish (English fallback). Navigation, chart data and IP details are available on desktop and mobile layouts; wide detailed tables can scroll horizontally. The dashboard reads existing history and cached profiles, does not initiate provider checks or change firewall rules. Sending a test notification requires explicit confirmation. A displayed country is a network hint rather than an attacker's location. Settings remain in the integration's **Configure** menu.
 
-The panel and its websocket command are both restricted to administrators; static assets contain only interface code, styles and branding. No history is persisted by the panel in browser storage. The existing admin-only history action remains available.
+The panel and its websocket commands are restricted to administrators; static assets contain only interface code, styles and branding. No history is persisted by the panel in browser storage. The existing admin-only history action remains available.
 
 ## Privacy
 
-The event history stores IP addresses, UTC timestamps, event type, address scope, fixed route labels and coarse, unverified user-agent families. It does not retain original messages, DNS hostnames, raw URLs, query strings, credentials, full user-agent strings or arbitrary path segments. Examples of known Home Assistant paths are preserved, while dynamic and unknown paths are redacted. IP addresses are never placed in sensor states or attributes. The database is local, is included in backups if the configuration storage is backed up, and is deleted when this integration is removed (backups are not affected).
+The local HTTP event history stores IP addresses, UTC timestamps, event type, address scope, fixed route labels and coarse, unverified user-agent families. This history omits original messages, source hostnames from the warning, raw URLs, query strings, credentials, full user-agent strings or arbitrary path segments. Examples of known Home Assistant paths are preserved, while dynamic and unknown paths are redacted. IP addresses are never placed in sensor states or attributes. The database is local, is included in backups if the configuration storage is backed up, and is deleted when this integration is removed (backups are not affected).
 
-External IP enrichment is optional and disabled by default; see the data-sharing and caching details above. Security notifications are optional and disabled by default; their content is aggregate-only. No automatic abuse reporting or access-control changes are performed. A proxy may hide the true originating address, and browser/client hints may be spoofed. Home Assistant's own logs may still contain sensitive details; redact them before opening issues.
+Automation history contains entity IDs, timestamps and command details that may reveal household routines. Both local history databases are pruned after 90 days or when their respective limits are reached (50,000 security events and 100,000 automation observations). Aggregate counters, last-start summaries, observation timers and permanent rules can persist longer. Dashboard access is restricted to administrators. Aggregate sensors and notifications follow Home Assistant permissions and the chosen recipients.
+
+When enabled, AbuseIPDB receives eligible public addresses. Its separate profile cache can include domains and hostnames supplied by the provider. Disabling lookups clears the configured key and leaves existing profiles subject to cache retention. IP enrichment and both notification modules are off by default. Notification summaries contain aggregate counts. No automatic abuse reporting or access-control changes are performed. A proxy may hide the true originating address, and browser/client hints may be spoofed. Home Assistant's own logs may still contain sensitive details; redact them before opening issues.
 
 ## Development
 
-Use Python 3.14 in a virtual environment. Run the following from the repository root.
+Use Python 3.14 in a virtual environment and install Node.js to include dashboard tests. Run the following from the repository root.
 
 ```sh
 python -m pip install -r requirements-test.txt "homeassistant>=2026.3"
