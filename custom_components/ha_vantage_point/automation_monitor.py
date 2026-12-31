@@ -89,7 +89,9 @@ class AutomationMonitor:
             errors, dropped = self.monitor.take_automation_errors()
             activity.dropped += dropped
             for ts, key in errors:
-                if key not in activity.excluded:
+                if key not in activity.excluded and activity.setting_for(
+                    key, "error", ts, 1
+                ):
                     activity.add(ts, key, "error")
             inventory = self.inventory()
             enabled = {k for k, (_, state) in inventory.items() if state == "on"}
@@ -101,7 +103,7 @@ class AutomationMonitor:
             activity.resets = set()
             now = time()
             try:
-                await self.hass.async_add_executor_job(
+                activity.rules = await self.hass.async_add_executor_job(
                     self.history.write, rows, enabled, resets, now
                 )
                 self.healthy = True
@@ -120,6 +122,25 @@ class AutomationMonitor:
             if query is not None or operation is not None:
                 try:
                     if operation is not None:
+                        if operation[0] == "rule":
+                            _, key, feature, value, duration = operation
+                            if key not in inventory and value != -1:
+                                raise HomeAssistantError("Unknown automation")
+                            rule = await self.hass.async_add_executor_job(
+                                self.history.change_rule,
+                                key,
+                                feature,
+                                value,
+                                duration,
+                                now,
+                            )
+                            if value == -1:
+                                activity.rules.pop((key, feature), None)
+                            else:
+                                activity.rules[key, feature] = rule
+                            if feature == "burst":
+                                activity.recent.pop(key, None)
+                            return {"changed": 1}
                         action, key = operation
                         if action == "clear":
                             activity.forget(key)
@@ -130,7 +151,7 @@ class AutomationMonitor:
                     result = await self.hass.async_add_executor_job(
                         self.history.report, inventory, query, now
                     )
-                except (OSError, sqlite3.Error) as err:
+                except (OSError, sqlite3.Error, ValueError) as err:
                     raise HomeAssistantError("Automation history unavailable") from err
                 result.update(
                     dropped=activity.dropped,

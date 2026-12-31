@@ -883,8 +883,34 @@ def test_automation_module(tmp_path):
         assert data["summary"]["conflicts"] == 1
         assert data["summary"]["errors"] == 1
         assert "PRIVATE" not in repr(data)
-        from custom_components.ha_vantage_point.dashboard import websocket_review
+        from custom_components.ha_vantage_point.dashboard import (
+            websocket_review,
+            websocket_rule,
+        )
 
+        rule = websocket_rule._ws_schema(
+            {
+                "type": DOMAIN + "/automation_rule",
+                "id": 11,
+                "entity": "automation.on_rule",
+                "feature": "burst",
+                "value": 0,
+                "duration": 7,
+            }
+        )
+        with pytest.raises(Unauthorized):
+            websocket_rule(hass, SimpleNamespace(user=None), rule)
+        for invalid in [
+            {"entity": "light.hall"},
+            {"duration": 365},
+            {"feature": "all"},
+        ]:
+            with pytest.raises(vol.Invalid):
+                websocket_rule._ws_schema({**rule, **invalid})
+        done.clear()
+        websocket_rule(hass, conn, rule)
+        await asyncio.wait_for(done.wait(), 3)
+        assert conn.send_result.call_args.args[1] == {"changed": 1}
         finding = next(row for row in data["items"] if row["kind"] == "error")
         ack = websocket_review._ws_schema(
             {
@@ -923,6 +949,15 @@ def test_automation_module(tmp_path):
         data = await entry.runtime_data.automations.flush(msg)
         assert data["summary"]["starts"] == 2
         monitor = entry.runtime_data.automations
+        rules = await monitor.flush({**msg, "view": "exceptions"})
+        assert rules["items"][0]["feature"] == "burst"
+        assert rules["items"][0]["expires"]
+        assert monitor.activity.setting_for("automation.on_rule", "burst", 0, 10) == 0
+        assert monitor.activity.setting_for("automation.on_rule", "error", 0, 1) == 1
+        await monitor.flush(operation=("rule", "automation.on_rule", "error", 0, 1))
+        logging.getLogger("homeassistant.components.automation.on_rule").error(
+            "Error while executing automation %s: %s", "automation.on_rule", "PRIVATE"
+        )
         reviewed = await monitor.flush({**msg, "review": "handled"})
         assert [r["id"] for r in reviewed["items"]] == [finding["id"]]
         assert reviewed["summary"]["errors"] == 1
