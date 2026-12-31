@@ -169,15 +169,44 @@
       },
       "notification_sounds": {
         "title": "Notification sounds",
-        "description": "Choose standard for normal phone behavior. For iOS or Android, first set a legacy notify action under Security alerts. Enter an iOS sound filename or Android channel name per level. Leave blank for the default sound or channel. Android controls channel sound and volume on the device. Critical iOS alerts may override mute and Focus. Only these alerts use the volume slider. Test saved settings under Checkpoint Charlie → Alerts.",
+        "description": "Standard uses the phone's normal settings. iOS and Android require a legacy notify action under Security alerts. Choose your platform to continue. Selecting Standard and submitting turns off custom delivery.",
         "data": {
-          "sound_mode": "Platform",
-          "sound_medium": "Medium sound or channel",
-          "sound_high": "High sound or channel",
-          "sound_critical_level": "Critical sound or channel",
+          "sound_mode": "Platform"
+        }
+      },
+      "ios_sounds": {
+        "title": "iOS notification sounds",
+        "description": "Choose default or select an imported sound. On the iPhone, open Companion App → Notifications → Sounds → System → Import system sounds. Availability varies. You can also enter an exact [sound filename]({sounds_url}) including the extension.\n\nOnly critical iOS sounds use the volume slider and can override mute and Focus. Quiet hours still apply. Choose a preview below to try a sound before saving.",
+        "data": {
+          "sound_medium": "Medium",
+          "sound_high": "High",
+          "sound_critical_level": "Critical",
           "sound_critical": "Enable iOS critical alerts",
           "sound_minimum": "Minimum severity for iOS critical sound",
-          "sound_volume": "iOS critical alert volume"
+          "sound_volume": "iOS critical alert volume",
+          "sound_action": "Next step"
+        }
+      },
+      "android_channels": {
+        "title": "Android notification channels",
+        "description": "Enter a channel name per level or leave blank for the default channel. Set each channel's sound and volume in Android notification settings.",
+        "data": {
+          "sound_medium": "Medium",
+          "sound_high": "High",
+          "sound_critical_level": "Critical"
+        }
+      },
+      "confirm_preview": {
+        "title": "Confirm sound preview",
+        "description": "Send {filename} at simulated level {level} to all recipients of the saved notify action. This is a real test notification. Critical sound can override mute and Focus. Quiet hours block previews. Leave unchecked and submit to go back without sending. No settings are saved.",
+        "data": {
+          "confirm_send": "Send this test notification"
+        }
+      },
+      "preview_sent": {
+        "title": "Test accepted by Home Assistant",
+        "menu_options": {
+          "ios_sounds": "Check your phone. Return to sounds to save or try another."
         }
       }
     },
@@ -188,7 +217,36 @@
       "invalid_time": "Enter a valid local time.",
       "invalid_trusted_sources": "Use valid IP addresses or strict CIDR networks, up to 100. All-address networks are not allowed.",
       "invalid_sound": "Check the sound or channel name. Use a filename without a path.",
-      "sound_action_required": "Set a legacy notify action in Security alerts first. Notify entities support standard mode only."
+      "sound_action_required": "Set a legacy notify action in Security alerts first. Notify entities support standard mode only.",
+      "preview_wait": "Wait five seconds before testing again.",
+      "preview_disabled": "Enable alert delivery first.",
+      "preview_quiet": "Quiet hours. No test sent or queued.",
+      "preview_no_target": "Configure a legacy notify action first.",
+      "preview_failed": "Could not send the test. Check the configured notify action."
+    }
+  },
+  "selector": {
+    "platform": {
+      "options": {
+        "standard": "Standard",
+        "ios": "iOS",
+        "android": "Android"
+      }
+    },
+    "sound_level": {
+      "options": {
+        "medium": "Medium",
+        "high": "High",
+        "critical": "Critical"
+      }
+    },
+    "sound_action": {
+      "options": {
+        "save": "Save settings",
+        "medium": "Preview – Medium",
+        "high": "Preview – High",
+        "critical": "Preview – Critical"
+      }
     }
   }
 }

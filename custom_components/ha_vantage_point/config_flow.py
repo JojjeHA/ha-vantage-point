@@ -9,6 +9,9 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -17,7 +20,14 @@ from homeassistant.helpers.selector import (
 
 from .const import DOMAIN, INTEL_API_KEY, INTEL_DAILY_LIMIT, INTEL_ENABLED, NAME
 from .ip_intelligence import DEFAULT_DAILY_LIMIT, MAX_DAILY_LIMIT, valid_key
-from .notification_sounds import KEYS, LEVELS, MODES, SoundSettings, valid_sound
+from .notification_sounds import (
+    IOS_SOUNDS,
+    KEYS,
+    LEVELS,
+    MODES,
+    SoundSettings,
+    valid_sound,
+)
 from .security_alerts import (
     DEFAULTS,
     RANGES,
@@ -229,54 +239,196 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
         )
 
     async def async_step_notification_sounds(self, user_input=None):
+        """Keep iOS settings and Android channels on separate forms."""
         options = self.config_entry.options
         current = SoundSettings.from_options(options)
         errors = {}
         if user_input is not None:
-            values = {k: user_input.get(k, "").strip() for k in KEYS}
-            for k, name in values.items():
-                if not valid_sound(name):
-                    errors[k] = "invalid_sound"
             mode = user_input["sound_mode"]
-            if mode != "standard" and not options.get("alerts_notify_action"):
+            if mode == "standard":
+                saved = {"sound_mode": "standard", "sound_critical": False}
+                if current.mode in ("ios", "android"):
+                    saved[
+                        "ios_filenames" if current.mode == "ios" else "android_channels"
+                    ] = list(current.names)
+                return self._save_alert_options(saved)
+            if mode not in MODES or not options.get("alerts_notify_action"):
                 errors["base"] = "sound_action_required"
-            if mode not in MODES or user_input["sound_minimum"] not in LEVELS:
-                errors["base"] = "invalid_sound"
-            if not errors:
-                return self._save_alert_options(
-                    {
-                        **values,
-                        "sound_mode": mode,
-                        "sound_critical": mode == "ios"
-                        and user_input["sound_critical"] is True,
-                        "sound_minimum": user_input["sound_minimum"],
-                        "sound_volume": int(user_input["sound_volume"]),
-                    }
-                )
-        schema = {
-            vol.Required("sound_mode", default=current.mode): vol.In(MODES),
-            **{vol.Optional(k): TextSelector() for k in KEYS},
-            vol.Required("sound_critical", default=current.critical): bool,
-            vol.Required("sound_minimum", default=current.minimum): vol.In(LEVELS),
-            vol.Required("sound_volume", default=current.volume): NumberSelector(
-                NumberSelectorConfig(
-                    min=0,
-                    max=100,
-                    step=1,
-                    unit_of_measurement="%",
-                    mode=NumberSelectorMode.SLIDER,
-                )
-            ),
-        }
-        suggestions = (
-            user_input
-            if user_input is not None
-            else {k: n for k, n in zip(KEYS, current.names, strict=True) if n}
-        )
+            elif mode == "android":
+                return await self.async_step_android_channels()
+            else:
+                self._ios_draft = {}
+                return await self.async_step_ios_sounds()
         return self.async_show_form(
             step_id="notification_sounds",
-            data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(schema), suggestions
+            data_schema=vol.Schema(
+                {
+                    vol.Required("sound_mode", default=current.mode): _choice(
+                        MODES, "platform"
+                    )
+                }
             ),
             errors=errors,
         )
+
+    async def async_step_android_channels(self, user_input=None):
+        options = self.config_entry.options
+        current = SoundSettings.from_options(options)
+        names = (
+            current.names
+            if current.mode == "android"
+            else options.get("android_channels", [""] * 3)
+        )
+        values = dict(zip(KEYS, names, strict=True))
+        errors = {}
+        if user_input is not None:
+            values = {k: user_input.get(k, "").strip() for k in KEYS}
+            errors = {
+                k: "invalid_sound"
+                for k, name in values.items()
+                if not valid_sound(name)
+            }
+            if not errors:
+                extra = {}
+                if current.mode == "ios":
+                    extra["ios_filenames"] = list(current.names)
+                return self._save_alert_options(
+                    {
+                        **values,
+                        **extra,
+                        "sound_mode": "android",
+                        "sound_critical": False,
+                        "android_channels": list(values.values()),
+                    }
+                )
+        schema = vol.Schema({vol.Optional(k): TextSelector() for k in KEYS})
+        return self.async_show_form(
+            step_id="android_channels",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {k: n for k, n in values.items() if n}
+            ),
+            errors=errors,
+        )
+
+    async def async_step_ios_sounds(self, user_input=None):
+        """Preview a validated, temporary copy. Persist changes only on Save."""
+        options = self.config_entry.options
+        current = SoundSettings.from_options(options)
+        names = (
+            current.names
+            if current.mode == "ios"
+            else options.get("ios_filenames", [""] * 3)
+        )
+        draft = getattr(self, "_ios_draft", {})
+        errors = {}
+        if user_input is not None:
+            draft = {k: user_input[k].strip() or "default" for k in KEYS}
+            errors = {
+                k: "invalid_sound" for k, name in draft.items() if not valid_sound(name)
+            }
+            draft.update(
+                sound_mode="ios",
+                sound_critical=user_input["sound_critical"],
+                sound_minimum=user_input["sound_minimum"],
+                sound_volume=int(user_input["sound_volume"]),
+            )
+            if not errors:
+                self._ios_draft = draft
+                action = user_input["sound_action"]
+                if action == "save":
+                    extra = {"ios_filenames": [draft[k] for k in KEYS]}
+                    if current.mode == "android":
+                        extra["android_channels"] = list(current.names)
+                    return self._save_alert_options({**draft, **extra})
+                self._preview_level = action
+                return await self.async_step_confirm_preview()
+        schema = {}
+        for key, name in zip(KEYS, names, strict=True):
+            value = draft.get(key, name) or "default"
+            choices = list(IOS_SOUNDS)
+            if value not in choices and valid_sound(value):
+                choices.append(value)
+            schema[vol.Required(key, default=value)] = SelectSelector(
+                SelectSelectorConfig(
+                    options=choices,
+                    mode=SelectSelectorMode.DROPDOWN,
+                    custom_value=True,
+                    sort=False,
+                )
+            )
+        schema.update(
+            {
+                vol.Required(
+                    "sound_critical",
+                    default=draft.get("sound_critical", current.critical),
+                ): bool,
+                vol.Required(
+                    "sound_minimum", default=draft.get("sound_minimum", current.minimum)
+                ): _choice(LEVELS, "sound_level"),
+                vol.Required(
+                    "sound_volume", default=draft.get("sound_volume", current.volume)
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0,
+                        max=100,
+                        step=1,
+                        unit_of_measurement="%",
+                        mode=NumberSelectorMode.SLIDER,
+                    )
+                ),
+                vol.Required("sound_action", default="save"): _choice(
+                    ("save", *LEVELS), "sound_action"
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="ios_sounds",
+            data_schema=vol.Schema(schema),
+            errors=errors,
+            description_placeholders={
+                "sounds_url": "https://companion.home-assistant.io/docs/notifications/notification-sounds/"
+            },
+        )
+
+    async def async_step_confirm_preview(self, user_input=None):
+        draft = SoundSettings.from_options(self._ios_draft)
+        level = self._preview_level
+        errors = {}
+        if user_input is not None:
+            if not user_input["confirm_send"]:
+                return await self.async_step_ios_sounds()
+            runtime = self.hass.data.get(DOMAIN)
+            status = (
+                await runtime.async_test_notification(level, preview=draft)
+                if runtime
+                else "unavailable"
+            )
+            if status == "accepted":
+                return self.async_show_menu(
+                    step_id="preview_sent", menu_options=["ios_sounds"]
+                )
+            errors["base"] = "preview_" + (
+                status
+                if status in ("quiet", "wait", "disabled", "no_target")
+                else "failed"
+            )
+        return self.async_show_form(
+            step_id="confirm_preview",
+            data_schema=vol.Schema({vol.Required("confirm_send", default=False): bool}),
+            errors=errors,
+            description_placeholders={
+                "filename": draft.names[LEVELS.index(level)],
+                "level": level,
+            },
+        )
+
+
+def _choice(values, key):
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=list(values),
+            translation_key=key,
+            mode=SelectSelectorMode.DROPDOWN,
+            sort=False,
+        )
+    )

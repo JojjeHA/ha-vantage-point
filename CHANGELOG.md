@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add editable iOS sound dropdowns, a separate Android channel form, and confirmed iOS sound previews before saving. Keep the existing dashboard test for saved settings.
+
 - Add configurable sounds by severity, Android channels, optional iOS critical volume and an admin-only test notification under Alerts. Preserve existing behavior by default and skip tests during quiet hours.
 - Document group actions, optional AbuseIPDB setup and notification testing.
 
