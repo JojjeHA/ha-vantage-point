@@ -359,6 +359,12 @@ class AutomationHistory:
                 db.execute("DELETE FROM notices WHERE entity=?", (key,))
                 db.execute("DELETE FROM coverage WHERE entity=?", (key,))
                 return count
+            if action == "delete":
+                # Existing delete triggers also drop acknowledgements and unsent notices.
+                return db.execute(
+                    "DELETE FROM activity WHERE id=? AND kind IN ('error','burst','conflict')",
+                    (key,),
+                ).rowcount
             if action == "ack":
                 return db.execute(
                     """INSERT OR IGNORE INTO acknowledged
@@ -458,6 +464,15 @@ class AutomationHistory:
                 clauses = ["ts BETWEEN ? AND ?", "kind!='start'"]
                 params = [start, now]
                 status = query.get("review", "all")
+                if status in ("open", "ignored"):
+                    # Resolve active suppressions before grouping and paging. A custom
+                    # threshold is still monitored. Either side can mute a conflict.
+                    muted = """EXISTS (SELECT 1 FROM rules r WHERE r.feature=activity.kind
+                        AND r.value=0 AND (r.expires IS NULL OR r.expires>?)
+                        AND (r.entity=activity.entity OR
+                            (activity.kind='conflict' AND r.entity=activity.other)))"""
+                    clauses.append(("NOT " if status == "open" else "") + muted)
+                    params.append(now)
                 if status in ("open", "handled"):
                     clauses.append(
                         "id "

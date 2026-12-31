@@ -5,6 +5,8 @@ const TABS = ["overview", "events", "sources", "alerts"];
 const AUTO_TABS=["activity","inventory","findings","inactivity","exceptions"];
 const TEXT = {
   en: {
+    ignored:"Ignored", activeRule:"Active exception", viewRules:"View exceptions", deleteOne:"Delete finding",
+    deleteOneNote:"Permanently delete this occurrence and update the finding count? Starts, monitoring rules and other findings stay intact. This cannot be undone.",
     exceptions:"Exceptions",exceptionsHelp:"Active rules by automation. Restore a rule to resume the default. Full exclusions are managed in integration settings.",
     configureRule:"Configure monitoring", ignore:"Ignore similar findings", restoreRule:"Restore default",applyRule:"Apply",cancelRule:"Cancel",
     ruleType:"Check",ruleMode:"Setting",durationRule:"Duration from now",period1:"24 hours",period7:"7 days",period30:"30 days",forever:"Permanent",
@@ -47,7 +49,7 @@ const TEXT = {
     "excluded": "Excluded",
     "autoGap": "History is incomplete.",
     "idleHelp": "Counts enabled observation time since the last start or reset. This view is independent of the chart range.",
-    "findingHelp": "Opposing commands are shown in time order. Repeated starts and conflicts can be intentional.",
+    "findingHelp": "Open hides acknowledged findings and checks currently ignored. Select All for history. Conflicting commands appear in time order.",
     "inventoryHelp": "Current automations, sorted by selected period. Last start includes earlier retained observations.",
     "enabledNow": "enabled now",
     "runTrend": "Automation activity",
@@ -104,6 +106,8 @@ const TEXT = {
     dataNote: "Recorded observations only. Gaps in monitoring may affect counts.", scoreNote: "Provider score, not a probability of intrusion.",
   },
   sv: {
+    ignored:"Ignorerade", activeRule:"Aktivt undantag", viewRules:"Visa undantag", deleteOne:"Radera avvikelse",
+    deleteOneNote:"Radera denna förekomst permanent och uppdatera antalet avvikelser? Starter, regler och övriga avvikelser finns kvar. Åtgärden går inte att ångra.",
     exceptions:"Undantag",exceptionsHelp:"Aktiva regler per automation. Återställ en regel för att använda standardvärdet igen. Helt undantagna automationer hanteras i integrationsinställningarna.",
     configureRule:"Anpassa övervakning",ignore:"Ignorera liknande avvikelser",restoreRule:"Återställ standard",applyRule:"Tillämpa",cancelRule:"Avbryt",
     ruleType:"Kontroll",ruleMode:"Inställning",durationRule:"Giltighet från nu",period1:"24 timmar",period7:"7 dagar",period30:"30 dagar",forever:"Permanent",
@@ -146,7 +150,7 @@ const TEXT = {
     "excluded": "Undantagna",
     "autoGap": "Historiken är ofullständig.",
     "idleHelp": "Räknar aktiverad observationstid sedan senaste start eller nollställning, oberoende av diagrammets tidsperiod.",
-    "findingHelp": "Motstridiga kommandon visas i tidsordning. Täta starter och konflikter kan vara avsiktliga.",
+    "findingHelp": "Öppna döljer kvitterade avvikelser och kontroller som ignoreras just nu. Välj Alla för historik. Motstridiga kommandon visas i tidsordning.",
     "inventoryHelp": "Nuvarande automationer sorterade för vald period. Senaste start kan ligga före perioden.",
     "enabledNow": "aktiverade nu",
     "runTrend": "Automationsaktivitet",
@@ -230,7 +234,7 @@ class VantagePointPanel extends HTMLElement {
       clearTimeout(this._debounce);
       this._debounce = setTimeout(() => this._load(), 300);
     });
-    this._grouping="grouped";this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="all";
+    this._grouping="grouped";this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="open";
     this._tab="overview"; this._days=7; this._page=0; this._query=""; this._scope="all";
     this._kind="all"; this._sort="failures"; this._severity="all";
     this._request=0; this._profileRequest=0; this._loading=false; this._data=null; this._lang="en";
@@ -294,7 +298,7 @@ class VantagePointPanel extends HTMLElement {
     const select=(id,label,keys,selected)=>`<label><span>${t(label)}</span><select id="${id}">${keys.map(k=>this._option(k,this.t(k==="error"?"executionError":k),selected)).join("")}</select></label>`;
     let field="";
     if(this._tab==="inventory")field=select("order","sort",["starts","errors","bursts","conflicts","name"],this._order);
-    if(this._tab==="findings")field=select("finding","event",["all","error","burst","conflict"],this._finding)+select("review","review",["all","open","handled"],this._review)+select("grouping","groupMode",["grouped","individual"],this._grouping);
+    if(this._tab==="findings")field=select("finding","event",["all","error","burst","conflict"],this._finding)+select("review","review",["open","handled","ignored","all"],this._review)+select("grouping","groupMode",["grouped","individual"],this._grouping);
     if(this._tab==="inactivity")field=select("idle","minimumIdle",["30","90"],String(this._idle));
     return `<div class="filters"><label class="search">${icon("magnify")}<input id="search" type="search" maxlength="128" value="${esc(this._query)}" placeholder="${t("autoSearch")}" aria-label="${t("autoSearch")}"></label>${field}</div>`;
   }
@@ -324,7 +328,17 @@ class VantagePointPanel extends HTMLElement {
       const op=r.handled?"reopen":"ack";
       const many=r.occurrences>1;
       const manage=many?`<button class="text-button" data-action="individual">${t("reviewEach")}</button>`:`<button class="text-button" data-action="${op}" data-key="${esc(r.id)}">${t(op)}</button>`;
-      const review=`<td class="review-cell">${r.handled?this._pill("active",this.t("handled")):""}${manage}${control(r,"ignore","ignore",r.kind)}${control(r,"configure","configureRule",r.kind)}</td>`;
+      const active=[r.entity,...(r.kind==="conflict"?[r.other]:[])].flatMap(key=>{
+        const rule=this._data?.rules?.[key]?.[r.kind];
+        return rule&&(key===r.entity||rule.value===0)?[{key,...rule}]:[];
+      });
+      const muted=active.some(rule=>rule.value===0);
+      const badges=active.map(rule=>`<div class="rule-state"><strong>${t("activeRule")} · ${esc(this._ruleLabel(r.kind,rule.value))}</strong>
+        ${r.kind==="conflict"?`<small class="block">${esc(rule.key===r.entity?r.entity_name:r.other_name)}</small>`:""}
+        <small class="block">${rule.expires?t("expiresRule")+" "+esc(this.date(rule.expires)):t("forever")}</small></div>`).join("");
+      const actions=muted?`<button class="text-button" data-go="exceptions">${t("viewRules")}</button>`:control(r,"ignore","ignore",r.kind)+control(r,"configure","configureRule",r.kind);
+      const remove=!many&&r.id?`<button class="text-button clear-history" data-action="delete-one" data-key="${esc(r.id)}">${t("deleteOne")}</button>`:"";
+      const review=`<td class="review-cell">${r.handled?this._pill("active",this.t("handled")):""}${badges}${manage}${actions}${remove}</td>`;
       const count=many?`<small class="block muted">${t("firstSeenRule")} · ${esc(this.date(r.first))}</small><strong class="repeat-count">× ${n(r.occurrences)}</strong>`:"";
       const conflict=r.kind==="conflict";
       const what=conflict?`${identity(r.other_name,r.other)}<span class="block">↓</span>`:"";
@@ -359,7 +373,7 @@ class VantagePointPanel extends HTMLElement {
     if(this._dialog()?.open)this._closeProfile();
     const t=k=>this.t(this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     this.shadowRoot.innerHTML=`
-      <link rel="stylesheet" href="${esc(new URL("panel.css?v=automation5",ASSETS).href)}">
+      <link rel="stylesheet" href="${esc(new URL("panel.css?v=automation6",ASSETS).href)}">
       <div class="shell">
         <header class="topbar"><div class="brand"><ha-menu-button></ha-menu-button><img class="brand-icon" src="${esc(new URL("icon.png",ASSETS).href)}" alt="">
           <div><div class="brand-name">HA Vantage Point</div><div class="brand-sub">${esc(t("module"))}</div></div></div>
@@ -435,15 +449,19 @@ class VantagePointPanel extends HTMLElement {
   }
   _openRule({key,action,feature="burst"}){
     const dialog=this._dialog(),root=this.shadowRoot,t=k=>esc(this.t(k));
-    const row=this._data?.items?.find(r=>r.entity===key);
+    const single=action==="delete-one";
+    const row=this._data?.items?.find(r=>single?r.id===key:r.entity===key);
+    if(single&&(this._tab!=="findings"||row?.occurrences>1))return;
     if(!row||!this._auto||!this._hass?.user?.is_admin)return;
-    const clear=action==="clear";
+    const clear=action==="clear"||single;
+    const label=single?"deleteOne":"clear";
+    const info=single?[this.date(row.time),this.t(row.kind==="error"?"executionError":row.kind),row.other_name,row.entity,row.target].filter(Boolean).join(" · "):key;
     root.querySelector("#profile-title").textContent=row.name||row.entity_name||key;
-    root.querySelector(".dialog-header .small-label").textContent=this.t(clear?"clear":action==="ignore"?"ignore":"configureRule");
-    root.querySelector("#profile-content").innerHTML=`<div class="mono rule-key">${esc(key)}</div>`+(clear?
-      `<div class="rule-form"><p class="danger-note">${t("clearConfirm")}</p>
+    root.querySelector(".dialog-header .small-label").textContent=this.t(clear?label:action==="ignore"?"ignore":"configureRule");
+    root.querySelector("#profile-content").innerHTML=`<div class="mono rule-key">${esc(info)}</div>`+(clear?
+      `<div class="rule-form"><p class="danger-note">${t(single?"deleteOneNote":"clearConfirm")}</p>
       <label>${t("typeWord")} <strong>${t("deleteWord")}</strong><input id="clear-word" autocomplete="off" spellcheck="false"></label>
-      <div class="rule-actions"><button class="text-button" data-action="close">${t("cancelRule")}</button><button class="button danger-delete" disabled data-action="confirm-clear" data-key="${esc(key)}">${t("clear")}</button></div></div>`:
+      <div class="rule-actions"><button class="text-button" data-action="close">${t("cancelRule")}</button><button class="button danger-delete" disabled data-action="${single?"confirm-delete":"confirm-clear"}" data-key="${esc(key)}">${t(label)}</button></div></div>`:
       `<div id="rule-fields" data-key="${esc(key)}">${this._ruleEditor(key,feature,action==="ignore")}</div>`);
     dialog.showModal();
   }
@@ -451,9 +469,10 @@ class VantagePointPanel extends HTMLElement {
     if(!this._auto||!this._hass?.user?.is_admin||this._saving||button.disabled)return;
     const {action,key,feature}=button.dataset,root=this.shadowRoot;
     let request={type:"ha_vantage_point/automation_review",action,key};
-    if(action==="confirm-clear"){
-      if(this._tab!=="inventory"||!this._dialog().open||root.querySelector("#clear-word")?.value!==this.t("deleteWord"))return;
-      request.action="clear";request.confirm=key;
+    if(action==="confirm-clear"||action==="confirm-delete"){
+      const single=action==="confirm-delete";
+      if(this._tab!==(single?"findings":"inventory")||!this._dialog().open||root.querySelector("#clear-word")?.value!==this.t("deleteWord"))return;
+      request.action=single?"delete":"clear";request.confirm=key;
     }else if(action==="save-rule"||action==="restore-rule"){
       const restore=action==="restore-rule";
       const field=restore?feature:root.querySelector("#rule-feature").value;
@@ -481,14 +500,14 @@ class VantagePointPanel extends HTMLElement {
   _click(e){
     const button=e.target.closest("button");if(!button)return;
     const tab=button.dataset.tab, action=button.dataset.action;
-    if(["clear","configure","ignore"].includes(action))return this._openRule(button.dataset);
+    if(["clear","delete-one","configure","ignore"].includes(action))return this._openRule(button.dataset);
     if(action==="individual"){this._grouping="individual";this._page=0;this._filters();this._load();return;}
-    if(["ack","reopen","confirm-clear","save-rule","restore-rule"].includes(action)){this._manage(button);return;}
+    if(["ack","reopen","confirm-delete","confirm-clear","save-rule","restore-rule"].includes(action)){this._manage(button);return;}
     if(button.dataset.module){
       const mode=button.dataset.module==="auto";
       if(this._auto===mode)return;
       clearTimeout(this._debounce);this._request++;this._data=null;this._auto=mode;
-      this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._review="all";this._scope=this._kind=this._severity="all";
+      this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._review="open";this._scope=this._kind=this._severity="all";
       this._build();this._load();return;
     }
     if(this._auto&&AUTO_TABS.includes(button.dataset.go)){
@@ -504,7 +523,7 @@ class VantagePointPanel extends HTMLElement {
     else if(action==="all-events")this._selectTab("events");
   }
   _selectTab(tab,finding){if(this._tab===tab)return;
-    this._review="all";this._finding=["error","burst","conflict"].includes(finding)?finding:"all";
+    this._review="open";this._finding=["error","burst","conflict"].includes(finding)?finding:"all";
     if(this._auto){this.shadowRoot.querySelector("#days").hidden=["inactivity","exceptions"].includes(tab);this._order="starts";}clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query="";this._scope="all";this._kind="all";this._severity="all";
     for(const b of this.shadowRoot.querySelectorAll("[data-tab]")){b.classList.toggle("selected",b.dataset.tab===tab);b.setAttribute("aria-pressed",String(b.dataset.tab===tab));}
     this._filters();this._data=null;this._content().replaceChildren();this._load();

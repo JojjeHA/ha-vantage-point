@@ -6,6 +6,9 @@ First public beta of HA Vantage Point for Home Assistant Core 2026.3.0 or later.
 
 ### Included
 
+- Findings opens on unacknowledged observations outside ignored checks. Review active exceptions and delete individual findings with confirmation.
+- Module, installation and privacy guides now live in docs.
+
 - Checkpoint Charlie groups rejected authentication requests and observed IP bans. Its administrator dashboard includes source history, local risk indicators, optional read-only AbuseIPDB lookups and configurable alerts.
 - Automation Monitor tracks starts, recognized execution errors, possible loops, conflicting commands and enabled-time inactivity. Review grouped findings, open traces, acknowledge observations and set individual or expiring exceptions.
 - Optional automation summaries share destinations and quiet hours with security alerts. Test saved settings from each dashboard. Compatible mobile actions support iOS sounds and Android channels.
