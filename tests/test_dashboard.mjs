@@ -115,3 +115,38 @@ assert.match(ui._automation(auto),/Automationsaktivitet/);
 click({dataset:{module:"security"}});
 assert.equal(ui._tab,"overview");
 assert.equal(ui._auto,false);
+
+ui._auto=true;
+ui._lang="en";
+ui._hass.states={"automation.demo":{attributes:{id:"abc /1"}},"automation.second":{attributes:{}}};
+for(const view of ["activity","inventory","inactivity"]){
+  const output=ui._autoTable(auto.items,view);
+  assert.match(output,/href="\/config\/automation\/edit\/abc%20%2F1"/);
+  assert.equal(output.includes("Clear history"),view==="inventory");
+}
+const issue={id:"a".repeat(32),entity:"automation.demo",entity_name:"Test",time:"2026-01-02T10:00:23Z",kind:"error"};
+const findings=ui._autoTable([issue],"findings");
+assert.match(findings,/\/config\/automation\/trace\/abc%20%2F1/);
+assert.match(findings,/:00:23/);
+assert.match(findings,/data-action="ack"/);
+const pair=ui._autoTable([{...issue,kind:"conflict",other:"automation.second",other_name:"Other",handled:1}],"findings");
+assert.match(pair,/data-action="reopen"/);
+assert.match(pair,/\/config\/automation\/show\/automation.second/);
+assert.equal(pair.match(/class="auto-name"/g).length,2);
+assert.ok(!pair.includes("View trace"));
+assert.ok(!ui._autoTable([{...issue,entity:"automation.gone"}],"findings").includes("href="));
+const changes=[];
+ui._hass.callWS=async m=>changes.push(m);
+ui._load=async()=>{};
+ui._tab="inventory";
+const clear={dataset:{action:"clear",key:"automation.demo"}};
+window.confirm=()=>false;
+await ui._manage(clear);
+assert.equal(changes.length,0);
+window.confirm=()=>true;
+await ui._manage(clear);
+assert.equal(changes[0].confirm,"automation.demo");
+ui._tab="findings";
+await ui._manage({dataset:{action:"ack",key:issue.id}});
+assert.deepEqual(changes[1],{type:"ha_vantage_point/automation_review",key:issue.id,action:"ack"});
+console.log("Automation links, review and confirmation checks passed.");

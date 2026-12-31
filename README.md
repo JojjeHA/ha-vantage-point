@@ -25,7 +25,7 @@ Target version is Home Assistant 2026.3 or later. See [the roadmap](docs/ROADMAP
 
 ## Automation Monitor
 
-The module starts observing when this version loads. It is read-only and never disables or edits an automation. No external API or Recorder configuration is required. The existing Automation starts sensor continues counting all observed starts, including manual and excluded runs. Older aggregate totals cannot be split retrospectively by automation.
+The module starts observing when this version loads. It observes automations without disabling or editing them. No external API or Recorder configuration is required. The existing Automation starts sensor continues counting all observed starts, including manual and excluded runs. Older aggregate totals cannot be split retrospectively by automation.
 
 | View | What to check |
 | --- | --- |
@@ -33,6 +33,13 @@ The module starts observing when this version loads. It is read-only and never d
 | Automations | Search the current inventory by friendly name or entity ID. Sort by starts, name, logged errors, bursts or conflicts. Last observed start may precede the selected period. |
 | Findings | Filter by error, possible loop or possible conflict. Search by automation or target ID. For a conflict the earlier command is shown first. Check each automation's **Traces** at the displayed time before changing anything. |
 | Inactivity | Select 30 or 90 days of accumulated enabled observation time since the last start or reset. This threshold is independent of the chart period. The list starts empty. |
+
+### Review and clean up observations
+
+- Select an automation name in any view to open Home Assistant in a new tab. Both names in a conflict have their own links. Missing entities remain plain text. Links resolve the current entity ID, which may have been reused.
+- **View trace** opens the automation's trace history when a configuration ID is available. Match the timestamp including seconds to a retained trace. The monitor stores neither trace IDs nor trace contents. Older traces may have expired.
+- Choose **Acknowledge** in **Findings** to mark a row as reviewed for all administrators. Filter by **Open** or **Acknowledged**. **Reopen** reverses the mark. Counts include both states. Marks expire with their findings.
+- To clean up tests, open **Automations**, search for the specific entity, then choose **Clear history** and check the entity ID before confirming. Do this before removing test automations. This permanently deletes all dates for that entity in Automation Monitor, including shared conflicts with other automations. It resets the last start and inactivity counter. Other automations retain their own starts and errors. The aggregate starts sensor, Home Assistant logs and traces, security history and automation configuration are unaffected.
 
 ### How to interpret findings
 
