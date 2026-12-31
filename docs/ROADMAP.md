@@ -1,6 +1,6 @@
 # Development roadmap
 
-The four modules share a local runtime. Aggregate sensors and the Checkpoint Charlie security dashboard are implemented. The remaining items describe future work.
+The four modules share a local runtime. Checkpoint Charlie and Automation Monitor have administrator dashboards. System Monitor and Watchdog currently provide sensors.
 
 ## Checkpoint Charlie
 
@@ -22,4 +22,4 @@ Group repeated errors, identify new incidents, track recovery and reauthenticati
 
 ## Watchdog and shared UI
 
-Add checks for storage, ingestion, retention, dropped events and external provider availability. The administrator sidebar panel is implemented for Checkpoint Charlie. Expand it with System Monitor and Watchdog views, separate module settings, localized notifications and sanitized automation events. Independent outage detection requires an external monitor.
+Add checks for storage, ingestion, retention, dropped events and external provider availability. The administrator sidebar panel is implemented for Checkpoint Charlie and Automation Monitor. Expand it with System Monitor and Watchdog views, separate module settings, localized notifications and sanitized automation events. Independent outage detection requires an external monitor.
