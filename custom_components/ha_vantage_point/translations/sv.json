@@ -123,7 +123,7 @@
     "step": {
       "ip_intelligence": {
         "title": "IP Intelligence",
-        "description": "Aktivera frivilliga AbuseIPDB-uppslag för observerade publika IP-adresser från de senaste 24 timmarna. Endast IP-adress och uppslagsparametrar skickas. Inga missbruksrapporter skickas. Lämna nyckelfältet tomt för att behålla nuvarande nyckel när funktionen är aktiv. Vid inaktivering tas nyckeln bort men cachade profiler behålls. Nyckeln sparas i Home Assistants konfigurationslagring. Dagsgränsen räknar alla försök och återställs vid midnatt UTC.",
+        "description": "Aktivera frivilliga AbuseIPDB-uppslag för observerade publika IP-adresser från de senaste 24 timmarna. Endast IP-adress och uppslagsparametrar skickas. Inga missbruksrapporter skickas. Lämna nyckelfältet tomt för att behålla nuvarande nyckel när funktionen är aktiv. Vid inaktivering tas nyckeln bort men cachade profiler behålls. Nyckeln sparas i Home Assistants konfigurationslagring. Dagsgränsen räknar alla försök och återställs vid midnatt UTC. [Skapa ett kostnadsfritt konto]({registration_url}) och välj API → Create Key.",
         "data": {
           "ip_intelligence_enabled": "Aktivera AbuseIPDB-uppslag",
           "abuseipdb_api_key": "AbuseIPDB API-nyckel",
@@ -135,12 +135,13 @@
         "menu_options": {
           "ip_intelligence": "IP Intelligence",
           "security_alerts": "Säkerhetsnotifieringar",
-          "risk_thresholds": "Riskgränser och betrodda källor"
+          "risk_thresholds": "Riskgränser och betrodda källor",
+          "notification_sounds": "Notifieringsljud"
         }
       },
       "security_alerts": {
         "title": "Säkerhetsnotifieringar",
-        "description": "Notifieringar är avstängda som standard. Riskbedömningen görs lokalt oavsett. Vid aktivering skickas en filtrerad händelse per grupperad notifiering. Välj beständig notifiering och eventuellt en notifierare. Notiser under tysta timmar skjuts upp; kritisk risk kan gå förbi tysta timmar bara om det aktiveras här. Detta aktiverar inte kritiska ljud i operativsystemet.",
+        "description": "Notifieringar är avstängda som standard. Riskbedömningen görs lokalt oavsett. Vid aktivering skickas en filtrerad händelse per grupperad notifiering. Välj beständig notifiering och eventuellt en notifierare. Notiser under tysta timmar skjuts upp; kritisk risk kan gå förbi tysta timmar bara om det aktiveras här. Detta aktiverar inte kritiska ljud i operativsystemet. För en YAML-grupp skriver du exempelvis notify.notify_johannes i åtgärdsfältet och lämnar entitetsfältet tomt. Byte av åtgärd återställer ljudläget.",
         "data": {
           "alerts_enabled": "Aktivera säkerhetsnotifieringar",
           "alerts_min_severity": "Lägsta risknivå för notifiering",
@@ -165,6 +166,19 @@
           "alerts_reputation_threshold": "Förhöjd AbuseIPDB-säkerhetspoäng",
           "alerts_trusted_sources": "Betrodda IP-adresser / CIDR-nät (en per rad)"
         }
+      },
+      "notification_sounds": {
+        "title": "Notifieringsljud",
+        "description": "Välj standard för telefonens vanliga ljud. För iOS eller Android anger du först en notify-åtgärd under Säkerhetsnotiser. Ange ett ljudfilnamn för iOS eller ett kanalnamn för Android per nivå. Tomt fält ger standardljud eller standardkanal. På Android styr telefonen kanalens ljud och volym. Kritiska iOS-notiser kan höras även i tyst läge och Fokus. Reglaget gäller endast sådana notiser. Testa sparade inställningar under Checkpoint Charlie → Notifieringar.",
+        "data": {
+          "sound_mode": "Plattform",
+          "sound_medium": "Måttlig – ljud eller kanal",
+          "sound_high": "Hög – ljud eller kanal",
+          "sound_critical_level": "Kritisk – ljud eller kanal",
+          "sound_critical": "Tillåt kritiska iOS-notiser",
+          "sound_minimum": "Lägsta nivå för kritiskt iOS-ljud",
+          "sound_volume": "Volym för kritiska iOS-notiser"
+        }
       }
     },
     "error": {
@@ -172,7 +186,9 @@
       "invalid_notify": "Ange en giltig notify-åtgärd eller entitet.",
       "choose_one_notify": "Välj antingen en äldre notify-åtgärd eller en notifieringsentitet, inte båda.",
       "invalid_time": "Ange en giltig lokal tid.",
-      "invalid_trusted_sources": "Ange giltiga IP-adresser eller strikta CIDR-nät, högst 100. Nät som omfattar alla adresser är inte tillåtna."
+      "invalid_trusted_sources": "Ange giltiga IP-adresser eller strikta CIDR-nät, högst 100. Nät som omfattar alla adresser är inte tillåtna.",
+      "invalid_sound": "Kontrollera ljudfilens eller kanalens namn. Ange inget sökvägsnamn.",
+      "sound_action_required": "Ange först en notify-åtgärd under säkerhetsnotiser. Notify-entiteter stöder endast standardläget."
     }
   }
 }

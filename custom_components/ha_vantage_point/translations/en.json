@@ -123,7 +123,7 @@
     "step": {
       "ip_intelligence": {
         "title": "IP Intelligence",
-        "description": "Enable optional AbuseIPDB checks for observed public IP addresses from the last 24 hours. Only the IP address and lookup parameters are sent. No abuse reports are submitted. Leave the key blank to retain the current key when enabled. Disabling removes the stored key but retains cached profiles. The key is saved in Home Assistant configuration storage. The daily limit counts all attempted requests and resets at midnight UTC.",
+        "description": "Enable optional AbuseIPDB checks for observed public IP addresses from the last 24 hours. Only the IP address and lookup parameters are sent. No abuse reports are submitted. Leave the key blank to retain the current key when enabled. Disabling removes the stored key but retains cached profiles. The key is saved in Home Assistant configuration storage. The daily limit counts all attempted requests and resets at midnight UTC. [Register for a free account]({registration_url}) and select API → Create Key.",
         "data": {
           "ip_intelligence_enabled": "Enable AbuseIPDB checks",
           "abuseipdb_api_key": "AbuseIPDB API key",
@@ -135,12 +135,13 @@
         "menu_options": {
           "ip_intelligence": "IP Intelligence",
           "security_alerts": "Security alerts",
-          "risk_thresholds": "Risk thresholds and trusted sources"
+          "risk_thresholds": "Risk thresholds and trusted sources",
+          "notification_sounds": "Notification sounds"
         }
       },
       "security_alerts": {
         "title": "Security alerts",
-        "description": "Alerts are off by default. Risk is assessed locally regardless. When enabled, a sanitized event is emitted for each grouped alert. Choose persistent notification and optionally one notifier. Quiet-hours summaries are deferred; critical risk can bypass quiet hours only when enabled here. This does not activate OS critical sounds.",
+        "description": "Alerts are off by default. Risk is assessed locally regardless. When enabled, a sanitized event is emitted for each grouped alert. Choose persistent notification and optionally one notifier. Quiet-hours summaries are deferred; critical risk can bypass quiet hours only when enabled here. This does not activate OS critical sounds. For a YAML group, enter e.g. notify.notify_johannes in the legacy action field and leave the entity empty. Changing the action resets audio mode.",
         "data": {
           "alerts_enabled": "Enable security alerts",
           "alerts_min_severity": "Minimum risk level to notify",
@@ -165,6 +166,19 @@
           "alerts_reputation_threshold": "Elevated AbuseIPDB confidence score",
           "alerts_trusted_sources": "Trusted IPs / CIDRs (one per line)"
         }
+      },
+      "notification_sounds": {
+        "title": "Notification sounds",
+        "description": "Choose standard for normal phone behavior. For iOS or Android, first set a legacy notify action under Security alerts. Enter an iOS sound filename or Android channel name per level. Leave blank for the default sound or channel. Android controls channel sound and volume on the device. Critical iOS alerts may override mute and Focus. Only these alerts use the volume slider. Test saved settings under Checkpoint Charlie → Alerts.",
+        "data": {
+          "sound_mode": "Platform",
+          "sound_medium": "Medium sound or channel",
+          "sound_high": "High sound or channel",
+          "sound_critical_level": "Critical sound or channel",
+          "sound_critical": "Enable iOS critical alerts",
+          "sound_minimum": "Minimum severity for iOS critical sound",
+          "sound_volume": "iOS critical alert volume"
+        }
       }
     },
     "error": {
@@ -172,7 +186,9 @@
       "invalid_notify": "Enter a valid notify action or entity.",
       "choose_one_notify": "Select either a legacy notify action or a notify entity, not both.",
       "invalid_time": "Enter a valid local time.",
-      "invalid_trusted_sources": "Use valid IP addresses or strict CIDR networks, up to 100. All-address networks are not allowed."
+      "invalid_trusted_sources": "Use valid IP addresses or strict CIDR networks, up to 100. All-address networks are not allowed.",
+      "invalid_sound": "Check the sound or channel name. Use a filename without a path.",
+      "sound_action_required": "Set a legacy notify action in Security alerts first. Notify entities support standard mode only."
     }
   }
 }

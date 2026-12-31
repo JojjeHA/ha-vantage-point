@@ -4,6 +4,11 @@ const ASSETS = new URL(".", import.meta.url);
 const TABS = ["overview", "events", "sources", "alerts"];
 const TEXT = {
   en: {
+    testButton:"Send test notification", testLevel:"Simulated risk level", testConfirm:"Send a test to your saved destinations? A critical iOS sound may override mute and Focus.",
+    test_pending:"Sending test…", test_accepted:"Home Assistant accepted the test. Check your device.", test_persistent_only:"Only the persistent Home Assistant notification was sent.",
+    test_disabled:"Enable alert delivery first.", test_quiet:"Quiet hours. Test skipped. Nothing queued.", test_no_target:"Configure a notification destination first.",
+    test_failed:"Test failed. Check your notification settings.", test_partial:"One destination failed. Check the phone and Home Assistant notifications.", test_wait:"Wait a few seconds before testing again.",
+
     overview: "Overview", events: "Events", sources: "IP sources", alerts: "Alerts",
     module: "Checkpoint Charlie", subtitle: "Security monitoring", refresh: "Refresh",
     settings: "Integration settings", updated: "Updated", period: "Time range",
@@ -43,6 +48,11 @@ const TEXT = {
     dataNote: "Recorded observations only. Gaps in monitoring may affect counts.", scoreNote: "Provider score, not a probability of intrusion.",
   },
   sv: {
+    testButton:"Skicka testnotis", testLevel:"Simulerad risknivå", testConfirm:"Skicka en testnotis till dina sparade mottagare? Kritiskt iOS-ljud kan åsidosätta tyst läge och Fokus.",
+    test_pending:"Skickar test…", test_accepted:"Home Assistant tog emot testet. Kontrollera din enhet.", test_persistent_only:"Endast den beständiga Home Assistant-notisen skickades.",
+    test_disabled:"Aktivera notifieringar först.", test_quiet:"Tysta timmar. Testet avbröts och sparas inte till senare.", test_no_target:"Ange först en mottagare för notifieringar.",
+    test_failed:"Testet misslyckades. Kontrollera notifieringsinställningarna.", test_partial:"En leverans misslyckades. Kontrollera telefonen och Home Assistant.", test_wait:"Vänta några sekunder innan du testar igen.",
+
     overview: "Översikt", events: "Händelser", sources: "IP-källor", alerts: "Notifieringar",
     module: "Checkpoint Charlie", subtitle: "Säkerhetsövervakning", refresh: "Uppdatera",
     settings: "Integrationsinställningar", updated: "Uppdaterad", period: "Tidsperiod",
@@ -155,7 +165,7 @@ class VantagePointPanel extends HTMLElement {
     if(this._dialog()?.open)this._closeProfile();
     const t=k=>this.t(k);
     this.shadowRoot.innerHTML=`
-      <link rel="stylesheet" href="${esc(new URL("panel.css",ASSETS).href)}">
+      <link rel="stylesheet" href="${esc(new URL("panel.css?v=audio1",ASSETS).href)}">
       <div class="shell">
         <header class="topbar"><div class="brand"><ha-menu-button></ha-menu-button><img class="brand-icon" src="${esc(new URL("icon.png",ASSETS).href)}" alt="">
           <div><div class="brand-name">HA Vantage Point</div><div class="brand-sub">${esc(t("module"))}</div></div></div>
@@ -183,12 +193,36 @@ class VantagePointPanel extends HTMLElement {
     }else if(tab==="alerts"){
       html=`<div class="filters"><label><span>${esc(t("severity"))}</span><select id="severity">${["all","medium","high","critical"].map(k=>this._option(k,t(k),this._severity)).join("")}</select></label></div>`;
     }
+    if(tab==="alerts"){
+      html+=`<section class="card test-controls"><label>${esc(t("testLevel"))}
+        <select id="test-level">${["medium","high","critical"].map(k=>this._option(k,t(k),"medium")).join("")}</select></label>
+        <button type="button" class="button" data-action="send-test">${icon("bell-outline")}${esc(t("testButton"))}</button>
+        <span id="test-result" class="muted" role="status" aria-live="polite"></span></section>`;
+    }
     this.shadowRoot.querySelector("#filters").innerHTML=html;
+  }
+  async _testNotification(button){
+    if (!this._hass?.user?.is_admin || button.disabled || this._tab !== "alerts") return;
+    const severity = this.shadowRoot.querySelector("#test-level").value;
+    if (!window.confirm(this.t("testConfirm"))) return;
+    const output = this.shadowRoot.querySelector("#test-result");
+    button.disabled = true;
+    output.textContent = this.t("test_pending");
+    try {
+      const response = await this._hass.callWS({type:"ha_vantage_point/test_notification",severity});
+      const key = "test_" + response.result;
+      output.textContent = this.t(Object.hasOwn(TEXT.en,key) ? key : "test_failed");
+    } catch {
+      output.textContent = this.t("test_failed");
+    } finally {
+      button.disabled = false;
+    }
   }
   _click(e){
     const button=e.target.closest("button");if(!button)return;
     const tab=button.dataset.tab, action=button.dataset.action;
     if(tab&&TABS.includes(tab)){this._selectTab(tab);return;}
+    if(action==="send-test")return this._testNotification(button);
     if(action==="refresh"||action==="retry")this._load();
     else if(action==="profile")this._openProfile(button.dataset.ip);
     else if(action==="close")this._closeProfile();

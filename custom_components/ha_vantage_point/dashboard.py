@@ -10,6 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from .checkpoint_charlie import normalized_address
 from .const import DOMAIN
 from .dashboard_data import KINDS, MAX_PAGE, SCOPES, SEVERITIES, SORTS, VIEWS
+from .notification_sounds import LEVELS
 
 PANEL_PATH = "ha-vantage-point"
 ASSET_PATH = "/ha_vantage_point_assets"
@@ -63,6 +64,24 @@ async def websocket_dashboard(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/test_notification",
+        vol.Required("severity"): vol.In(LEVELS),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_test_notification(hass, connection, msg):
+    """Only administrators can trigger tests, using existing destinations."""
+    runtime = hass.data.get(DOMAIN)
+    if runtime is None:
+        connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
+        return
+    result = await runtime.async_test_notification(msg["severity"])
+    connection.send_result(msg["id"], {"result": result})
+
+
 async def async_setup_dashboard(hass):
     """Expose only bundled static frontend assets; no data is served statically."""
     root = Path(__file__).parent
@@ -80,6 +99,7 @@ async def async_setup_dashboard(hass):
         ]
     )
     websocket_api.async_register_command(hass, websocket_dashboard)
+    websocket_api.async_register_command(hass, websocket_test_notification)
 
 
 def register_panel(hass):
@@ -93,7 +113,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js",
+                "module_url": f"{ASSET_PATH}/panel.js?v=audio1",
                 "embed_iframe": False,
                 "trust_external": False,
             }
