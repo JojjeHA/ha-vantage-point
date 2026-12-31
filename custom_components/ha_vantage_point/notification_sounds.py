@@ -60,3 +60,26 @@ class SoundSettings:
                 }
             }
         return {"push": {"sound": name or "default"}}
+
+
+# Filenames from the Companion App documentation. System imports vary by iOS version.
+IOS_SOUNDS = (
+    "default",
+    "Anticipate.caf",
+    "Bloom.caf",
+    "Calypso.caf",
+    "Choo_Choo.caf",
+    "Descent.caf",
+    "Fanfare.caf",
+    "Ladder.caf",
+    "Spell.caf",
+    "Suspense.caf",
+    "Swish.caf",
+    "Telegraph.caf",
+    "Tink.caf",
+    "Tiptoes.caf",
+    "Tock.caf",
+    "Typewriters.caf",
+    "Update.caf",
+    "alarm.caf",
+)

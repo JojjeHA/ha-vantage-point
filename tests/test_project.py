@@ -88,3 +88,36 @@ def test_dashboard_assets():
             check=True,
         )
         subprocess.run(["node", str(ROOT / "tests/test_dashboard.mjs")], check=True)
+
+
+def test_sound_flow_translations():
+    for path in ["strings.json", "translations/en.json", "translations/sv.json"]:
+        data = read(COMP / path)
+        steps = data["options"]["step"]
+        assert set(steps["ios_sounds"]["data"]) == {
+            "sound_medium",
+            "sound_high",
+            "sound_critical_level",
+            "sound_minimum",
+            "sound_volume",
+            "sound_critical",
+            "sound_action",
+        }
+        assert set(steps["android_channels"]["data"]) == {
+            "sound_medium",
+            "sound_high",
+            "sound_critical_level",
+        }
+        assert "{sounds_url}" in steps["ios_sounds"]["description"]
+        assert "https://" not in json.dumps(steps)
+        assert set(data["selector"]["sound_action"]["options"]) == {
+            "save",
+            "medium",
+            "high",
+            "critical",
+        }
+        assert "ios_sounds" in steps["preview_sent"]["menu_options"]
+        assert all(
+            "preview_" + status in data["options"]["error"]
+            for status in ("quiet", "wait", "failed", "disabled", "no_target")
+        )

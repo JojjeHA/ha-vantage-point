@@ -149,7 +149,7 @@ class Runtime:
             result["security_alerts"] = self.alerts.snapshot()
             return result
 
-    async def async_test_notification(self, severity):
+    async def async_test_notification(self, severity, *, preview=None):
         if not self.active:
             return "unavailable"
         now = asyncio.get_running_loop().time()
@@ -158,6 +158,10 @@ class Runtime:
         self.test_busy = True
         self.next_test = now + 5
         try:
+            if preview is not None:
+                return await self.delivery.async_preview(
+                    preview, severity, self.alerts.local_time()
+                )
             return await self.delivery.async_test(severity, self.alerts.local_time())
         finally:
             self.test_busy = False

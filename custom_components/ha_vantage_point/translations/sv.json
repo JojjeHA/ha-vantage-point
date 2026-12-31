@@ -169,15 +169,44 @@
       },
       "notification_sounds": {
         "title": "Notifieringsljud",
-        "description": "Välj standard för telefonens vanliga ljud. För iOS eller Android anger du först en notify-åtgärd under Säkerhetsnotiser. Ange ett ljudfilnamn för iOS eller ett kanalnamn för Android per nivå. Tomt fält ger standardljud eller standardkanal. På Android styr telefonen kanalens ljud och volym. Kritiska iOS-notiser kan höras även i tyst läge och Fokus. Reglaget gäller endast sådana notiser. Testa sparade inställningar under Checkpoint Charlie → Notifieringar.",
+        "description": "Standard använder telefonens vanliga inställningar. iOS och Android kräver en notify-åtgärd under säkerhetsnotiser. Välj plattform för att gå vidare. Om du väljer Standard och sparar avaktiveras anpassat ljud.",
         "data": {
-          "sound_mode": "Plattform",
-          "sound_medium": "Måttlig – ljud eller kanal",
-          "sound_high": "Hög – ljud eller kanal",
-          "sound_critical_level": "Kritisk – ljud eller kanal",
+          "sound_mode": "Plattform"
+        }
+      },
+      "ios_sounds": {
+        "title": "Notifieringsljud för iOS",
+        "description": "Välj default eller ett importerat ljud. På iPhone öppnar du Companion App → Notifications → Sounds → System → Import system sounds. Tillgängliga ljud varierar. Du kan också skriva ett eget [ljudfilnamn]({sounds_url}) med filändelse.\n\nVolymreglaget gäller bara kritiska iOS-ljud, som kan höras även i tyst läge och Fokus. Tysta timmar gäller fortfarande. Välj förhandslyssning nedan för att prova innan du sparar.",
+        "data": {
+          "sound_medium": "Måttlig",
+          "sound_high": "Hög",
+          "sound_critical_level": "Kritisk",
           "sound_critical": "Tillåt kritiska iOS-notiser",
           "sound_minimum": "Lägsta nivå för kritiskt iOS-ljud",
-          "sound_volume": "Volym för kritiska iOS-notiser"
+          "sound_volume": "Volym för kritiska iOS-notiser",
+          "sound_action": "Nästa steg"
+        }
+      },
+      "android_channels": {
+        "title": "Notifieringskanaler för Android",
+        "description": "Ange ett kanalnamn per nivå eller lämna tomt för standardkanalen. Välj ljud och volym per kanal i Androids aviseringsinställningar.",
+        "data": {
+          "sound_medium": "Måttlig",
+          "sound_high": "Hög",
+          "sound_critical_level": "Kritisk"
+        }
+      },
+      "confirm_preview": {
+        "title": "Bekräfta ljudtest",
+        "description": "Skicka {filename} på simulerad nivå {level} till alla mottagare i den sparade notify-åtgärden. Detta är en riktig testnotis. Kritiskt ljud kan åsidosätta tyst läge och Fokus. Tysta timmar blockerar testet. Lämna rutan tom och tryck på Skicka för att gå tillbaka utan att testa. Inga inställningar sparas.",
+        "data": {
+          "confirm_send": "Skicka denna testnotis"
+        }
+      },
+      "preview_sent": {
+        "title": "Home Assistant tog emot testet",
+        "menu_options": {
+          "ios_sounds": "Kontrollera telefonen. Gå tillbaka för att spara eller prova ett annat ljud."
         }
       }
     },
@@ -188,7 +217,36 @@
       "invalid_time": "Ange en giltig lokal tid.",
       "invalid_trusted_sources": "Ange giltiga IP-adresser eller strikta CIDR-nät, högst 100. Nät som omfattar alla adresser är inte tillåtna.",
       "invalid_sound": "Kontrollera ljudfilens eller kanalens namn. Ange inget sökvägsnamn.",
-      "sound_action_required": "Ange först en notify-åtgärd under säkerhetsnotiser. Notify-entiteter stöder endast standardläget."
+      "sound_action_required": "Ange först en notify-åtgärd under säkerhetsnotiser. Notify-entiteter stöder endast standardläget.",
+      "preview_wait": "Vänta fem sekunder före nästa test.",
+      "preview_disabled": "Aktivera notifieringar först.",
+      "preview_quiet": "Tysta timmar. Inget test har skickats eller köats.",
+      "preview_no_target": "Ange först en notify-åtgärd.",
+      "preview_failed": "Testet kunde inte skickas. Kontrollera vald notify-åtgärd."
+    }
+  },
+  "selector": {
+    "platform": {
+      "options": {
+        "standard": "Standard",
+        "ios": "iOS",
+        "android": "Android"
+      }
+    },
+    "sound_level": {
+      "options": {
+        "medium": "Måttlig",
+        "high": "Hög",
+        "critical": "Kritisk"
+      }
+    },
+    "sound_action": {
+      "options": {
+        "save": "Spara inställningar",
+        "medium": "Förhandslyssna – Måttlig",
+        "high": "Förhandslyssna – Hög",
+        "critical": "Förhandslyssna – Kritisk"
+      }
     }
   }
 }

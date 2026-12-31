@@ -588,18 +588,26 @@ def test_sound_options():
             return_value=entry,
         ):
             form = await flow.async_step_notification_sounds()
+            assert form["data_schema"]({})["sound_mode"] == "standard"
+            form = await flow.async_step_notification_sounds({"sound_mode": "ios"})
+            assert form["step_id"] == "ios_sounds"
             schema = form["data_schema"]
+            for key, selector in schema.schema.items():
+                if str(key) in ("sound_medium", "sound_high", "sound_critical_level"):
+                    assert selector.config["mode"] == "dropdown"
+                    assert selector.config["custom_value"]
+                    assert "Tink.caf" in selector.config["options"]
             with pytest.raises(vol.Invalid):
                 schema({"sound_volume": 101})
             data = schema(
                 {
-                    "sound_mode": "ios",
+                    "sound_medium": "Tink.caf",
                     "sound_high": "Ping.wav",
                     "sound_critical": True,
                     "sound_volume": 37,
                 }
             )
-            result = await flow.async_step_notification_sounds(data)
+            result = await flow.async_step_ios_sounds(data)
             assert (
                 result["data"]["sound_volume"] == 37
                 and result["data"]["sound_critical"]
@@ -613,12 +621,24 @@ def test_sound_options():
                 changed["data"]["sound_mode"] == "standard"
                 and not changed["data"]["sound_critical"]
             )
-            bad = await flow.async_step_notification_sounds(
-                {**data, "sound_high": "../invalid"}
-            )
+            bad = await flow.async_step_ios_sounds({**data, "sound_high": "../invalid"})
             assert bad["errors"]["sound_high"] == "invalid_sound"
+            restored = await flow.async_step_notification_sounds({"sound_mode": "ios"})
+            saved = restored["data_schema"]({})
+            assert saved["sound_high"] == "Ping.wav" and saved["sound_volume"] == 37
+            assert saved["sound_action"] == "save"
+            form = await flow.async_step_notification_sounds({"sound_mode": "android"})
+            assert form["step_id"] == "android_channels"
+            android = await flow.async_step_android_channels(
+                {"sound_medium": "Home alerts"}
+            )
+            assert android["data"]["sound_medium"] == "Home alerts"
+            assert android["data"]["sound_critical"] is False
+            entry.options = android["data"]
+            restored = await flow.async_step_notification_sounds({"sound_mode": "ios"})
+            assert restored["data_schema"]({})["sound_high"] == "Ping.wav"
             entry.options = {"alerts_notify_entity": "notify.phone"}
-            invalid = await flow.async_step_notification_sounds(data)
+            invalid = await flow.async_step_notification_sounds({"sound_mode": "ios"})
             assert invalid["errors"]["base"] == "sound_action_required"
 
     asyncio.run(exercise())
@@ -702,6 +722,94 @@ def test_notification_button(tmp_path):
         }
         assert phones[-1]["data"]["push"]["sound"] == "default"
         assert notices[-1]["notification_id"] != notices[0]["notification_id"]
+        unsub()
+
+    asyncio.run(exercise())
+
+
+def test_sound_preview_draft(tmp_path):
+    from datetime import time
+    from unittest.mock import PropertyMock
+
+    from custom_components.ha_vantage_point.runtime import Runtime
+    from custom_components.ha_vantage_point.security_alerts import ALERT_EVENT
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        options = {
+            "alerts_enabled": True,
+            "alerts_notify_action": "notify.group",
+            "sound_mode": "ios",
+            "sound_critical": True,
+            "sound_volume": 40,
+            "sound_critical_level": "Old.wav",
+            "alerts_critical_bypass": True,
+        }
+        runtime = await Runtime.async_create(hass, options)
+        hass.data[DOMAIN] = runtime
+        phones = []
+        events = []
+
+        async def receive(call):
+            phones.append(dict(call.data))
+
+        hass.services.async_register("notify", "group", receive)
+        unsub = hass.bus.async_listen(ALERT_EVENT, lambda event: events.append(event))
+        flow = config_flow.VantagePointOptionsFlow()
+        flow.hass = hass
+        before = runtime.alerts.snapshot()
+        with patch.object(
+            config_flow.VantagePointOptionsFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=SimpleNamespace(options=options),
+        ):
+            form = await flow.async_step_notification_sounds({"sound_mode": "ios"})
+            assert form["data_schema"]({})["sound_critical_level"] == "Old.wav"
+            draft = form["data_schema"](
+                {
+                    "sound_critical_level": "Suspense.caf",
+                    "sound_volume": 25,
+                    "sound_action": "critical",
+                }
+            )
+            confirm = await flow.async_step_ios_sounds(draft)
+            assert confirm["step_id"] == "confirm_preview"
+            assert confirm["description_placeholders"]["filename"] == "Suspense.caf"
+            back = await flow.async_step_confirm_preview(confirm["data_schema"]({}))
+            assert back["step_id"] == "ios_sounds" and not phones
+            await flow.async_step_ios_sounds(draft)
+            runtime.alerts.local_time = lambda: time(23, 50)
+            blocked = await flow.async_step_confirm_preview({"confirm_send": True})
+            assert blocked["errors"]["base"] == "preview_quiet" and not phones
+            runtime.next_test = 0
+            runtime.alerts.local_time = lambda: time(12, 0)
+            sent = await flow.async_step_confirm_preview({"confirm_send": True})
+            assert sent["step_id"] == "preview_sent"
+            assert len(phones) == 1
+            assert phones[0]["data"]["push"]["sound"] == {
+                "name": "Suspense.caf",
+                "volume": 0.25,
+                "critical": 1,
+            }
+            assert (
+                runtime.delivery.sounds.volume == 40
+                and options["sound_critical_level"] == "Old.wav"
+            )
+            assert await runtime.async_test_notification("medium") == "wait"
+            await hass.async_block_till_done()
+            assert (
+                not events
+                and before == runtime.alerts.snapshot()
+                and not runtime.history.path.exists()
+            )
+            form = await flow.async_step_ios_sounds()
+            data = form["data_schema"]({})
+            assert data["sound_action"] == "save" and data["sound_volume"] == 25
+            result = await flow.async_step_ios_sounds(data)
+            assert result["data"]["sound_critical_level"] == "Suspense.caf"
+            assert "sound_action" not in result["data"]
+            assert len(phones) == 1
         unsub()
 
     asyncio.run(exercise())

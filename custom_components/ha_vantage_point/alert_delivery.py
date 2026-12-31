@@ -144,6 +144,36 @@ class AlertDelivery:
         )
         return channels
 
+    async def async_preview(self, sounds, severity, local_time):
+        """Use only the configured action, never a caller-provided destination."""
+        settings = self.settings
+        if settings.is_quiet(local_time):
+            return "quiet"
+        if not settings.enabled:
+            return "disabled"
+        if (
+            not settings.notify_action
+            or sounds.mode != "ios"
+            or severity not in TEST_LEVELS
+        ):
+            return "no_target"
+        lang = settings.language
+        if lang == "auto":
+            lang = getattr(self.hass.config, "language", "en")
+        sv = lang == "sv"
+        level = LEVELS["sv" if sv else "en"][severity]
+        filename = sounds.names[TEST_LEVELS.index(severity)] or "default"
+        title = "Checkpoint Charlie – " + ("Ljudtest" if sv else "Sound preview")
+        message = (
+            "Testnotis" if sv else "Test notification"
+        ) + f" · {level} · {filename}"
+        ok = await self._call(
+            "notify",
+            settings.notify_action.split(".", 1)[1],
+            {"title": title, "message": message, "data": sounds.payload(severity)},
+        )
+        return "accepted" if ok else "failed"
+
     async def async_test(self, severity, local_time):
         """Use saved destinations without touching the event bus, cooldown or history."""
         settings = self.settings
