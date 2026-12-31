@@ -654,3 +654,118 @@ def test_alert_schema_upgrade_preserves_existing_history(tmp_path):
         report["sources"][0]["intelligence"]["profile"]["abuse_confidence_score"] == 90
     )
     assert report["alert_history"] == []
+
+
+def test_dashboard_overview_and_ranges(tmp_path):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.8.8"] * 30 + ["192.168.1.1"], now)
+    db.write(
+        [
+            dict(security.parse(auth("8.8.4.4")), id="older", ts=now - 2 * 86400),
+            dict(
+                security.parse("Banned IP 8.8.8.8 for too many login attempts"),
+                id="banned",
+                ts=now,
+            ),
+        ],
+        now,
+    )
+    for days, failures, sources, bucket in [
+        (1, 31, 1, 3600),
+        (7, 32, 2, 86400),
+        (30, 32, 2, 86400),
+        (90, 32, 2, 604800),
+    ]:
+        data = db.dashboard({"view": "overview", "days": days}, now=now)
+        assert data["summary"]["failures"] == failures
+        assert data["summary"]["external_sources"] == sources
+        assert data["summary"]["bans"] == 1
+        assert len(data["events"]) == 6
+        assert data["trend"]["bucket_seconds"] == bucket
+        assert sum(b["failures"] for b in data["trend"]["buckets"]) == failures
+        assert sum(b["bans"] for b in data["trend"]["buckets"]) == 1
+    assert "PRIVATE" not in repr(data)
+
+
+def test_dashboard_pagination_and_filters(tmp_path):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.8.8"] * 30 + ["192.168.1.1"], now)
+    query = {"view": "events", "days": 7, "scope": "external"}
+    first = db.dashboard(query, now=now)
+    second = db.dashboard({**query, "page": 1}, now=now)
+    assert first["total"] == second["total"] == 30
+    assert len(first["items"]) == 25 and len(second["items"]) == 5
+    assert first["items"][-1]["time_utc"] > second["items"][0]["time_utc"]
+    assert db.dashboard({**query, "page": 2000}, now=now)["page"] == 1
+    for term, total in [
+        ("/api/", 30),
+        ("8.8.8.8", 30),
+        ("PRIVATE", 0),
+        ("%", 0),
+        ("' OR 1=1 --", 0),
+    ]:
+        assert db.dashboard({**query, "search": term}, now=now)["total"] == total
+    assert db.dashboard({**query, "scope": "local"}, now=now)["total"] == 1
+    assert db.dashboard({**query, "kind": "ban"}, now=now)["total"] == 0
+
+
+def test_dashboard_source_and_profile(tmp_path):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.4.4"] + ["8.8.8.8"] * 5 + ["10.0.0.1"], now)
+    profile = _intel().normalize_profile(_provider_payload("8.8.8.8"), "8.8.8.8")
+    db.intel_save("8.8.8.8", now - 86401, profile)
+    q = {"view": "sources", "days": 7}
+    assert db.dashboard(q, now=now)["items"][0]["ip"] == "8.8.8.8"
+    assert db.dashboard({**q, "sort": "recent"}, now=now)["items"][0]["ip"] == "8.8.4.4"
+    items = db.dashboard({**q, "search": "example.net"}, now=now)["items"]
+    assert len(items) == 1 and items[0]["ip"] == "8.8.8.8"
+    assert items[0]["intelligence"]["status"] == "stale"
+    data = db.dashboard({"view": "profile", "days": 7, "ip": "8.8.8.8"}, now=now)
+    assert data["source"]["failures"] == 5
+    assert len(data["events"]) == 5 and data["paths"][0]["count"] == 5
+    assert "PRIVATE" not in repr(data) and "SECRET" not in repr(data)
+    assert (
+        db.dashboard({"view": "profile", "days": 7, "ip": "8.8.8.9"}, now=now)["source"]
+        is None
+    )
+    assert db.dashboard({"view": "profile", "days": 7, "ip": "10.0.0.1"}, now=now)[
+        "source"
+    ]["intelligence"] == {"status": "not_eligible"}
+
+
+def test_dashboard_alerts_read_only(tmp_path):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, ["8.8.8.8"] * 5, now)
+    settings = _alert_settings(alerts_enabled=True)
+    alert = db.alert_evaluate(settings, False, now)["alert"]
+    db.alert_finish(alert["id"], "dispatched", {"event": True})
+    q = {"view": "alerts", "days": 7}
+    data = db.dashboard(q, now=now)
+    assert data["total"] == 1 and data["items"][0]["outcome"] == "dispatched"
+    assert data["items"][0]["channels"] == {"event": True}
+    assert db.dashboard({**q, "severity": "high"}, now=now)["total"] == 0
+    assert db.dashboard({**q, "severity": "medium"}, now=now)["total"] == 1
+    assert db.dashboard(q, now=now) == data
+    assert db.alert_evaluate(settings, False, now)["alert"] is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"days": 91},
+        {"page": 2001},
+        {"search": "x" * 129},
+        {"view": "arbitrary"},
+        {"scope": "bad"},
+        {"kind": "bad"},
+        {"sort": "bad"},
+        {"severity": "low"},
+        {"days": True},
+        {"view": "profile"},
+    ],
+)
+def test_dashboard_invalid_queries(tmp_path, bad):
+    now = 1_800_000_000
+    db = _history_db(tmp_path, [], now)
+    with pytest.raises(ValueError):
+        db.dashboard({"view": "events", "days": 7, **bad}, now=now)

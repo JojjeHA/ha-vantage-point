@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import time
 
+from .dashboard_data import query_dashboard
 from .ip_intelligence import (
     CACHE_SECONDS,
     LOOKBACK_SECONDS,
@@ -407,6 +408,13 @@ class SecurityHistory:
             "events_truncated": totals["events"] > len(events),
             "sources_truncated": totals["sources"] > len(sources),
         }
+
+    def dashboard(self, query, now=None):
+        """Read a bounded dashboard view using one consistent database transaction."""
+        now = time() if now is None else now
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN")
+            return query_dashboard(db, now=now, **query)
 
     def remove(self):
         """Delete the history and any SQLite sidecars after closing all writers."""

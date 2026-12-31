@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Security Dashboard: administrator-only sidebar panel, live overview, UTC activity chart, searchable/paginated event and IP-source views, cached IP profiles, alert history and monitoring status. Bundled responsive English/Swedish interface with light and dark themes.
+- Add bounded dashboard queries and tests for filters, paging, admin websocket access, panel lifecycle and frontend rendering/escaping.
+
 - Security Alerts: five-level local risk, configurable thresholds, exact IP/CIDR exceptions, optional grouped notifications, persistent cooldown, quiet-hours summaries, explicitly enabled critical-risk bypass and a sanitized automation event.
 - Four new sensors, bounded alert delivery history, separate configuration menu and alert tests.
 

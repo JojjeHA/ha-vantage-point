@@ -67,3 +67,24 @@ def test_service_fields_localized():
             metadata["security_history"]["fields"].keys()
             == actions["security_history"]["fields"].keys()
         )
+
+
+def test_dashboard_assets():
+    import shutil
+    import subprocess
+
+    assets = COMP / "frontend"
+    assert (assets / "panel.css").stat().st_size > 0
+    js = assets / "panel.js"
+    assert "ha_vantage_point/security_dashboard" in js.read_text()
+    assert not any(
+        term in js.read_text()
+        for term in ("localStorage", "sessionStorage", "https://")
+    )
+    if shutil.which("node"):
+        subprocess.run(
+            ["node", "--input-type=module", "--check"],
+            input=js.read_bytes(),
+            check=True,
+        )
+        subprocess.run(["node", str(ROOT / "tests/test_dashboard.mjs")], check=True)
