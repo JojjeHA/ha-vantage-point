@@ -103,6 +103,7 @@ assert.equal(testButton.disabled,false);
 assert.match(root.querySelector("#test-result").textContent,/accepted/);
 
 click({dataset:{module:"auto"}});
+assert.match(root.querySelector("#panel-view").innerHTML,/365 UTC days/);
 assert.equal(ui._tab,"activity");
 assert.match(root.querySelector("#panel-view").innerHTML,/Automation Monitor/);
 assert.match(root.querySelector("#panel-view").innerHTML,/class="brand-icon" width="39" height="39"/);
@@ -134,7 +135,9 @@ dispatch("change",{id:"idle",value:"90"});
 assert.equal(ui._idle,90);
 ui._lang="sv";
 assert.match(ui._automation(auto),/Automationsaktivitet/);
+ui._days=365;
 click({dataset:{module:"security"}});
+assert.equal(ui._days,90);
 assert.equal(ui._tab,"overview");
 assert.equal(ui._auto,false);
 

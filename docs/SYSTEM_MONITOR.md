@@ -70,4 +70,4 @@ A session records the Core version at monitor setup. **Core startup observed** m
 
 ## Storage
 
-Local SQLite history is limited to 90 days and 50,000 observations across all event types. Oldest observations expire first. Unresolved status and known labels persist separately. A bounded queue protects memory during error bursts. A warning indicates dropped records or missing inventory. A crash may lose buffered events. Removing the integration removes this database. See [Privacy](PRIVACY.md) and [Watchdog](WATCHDOG.md).
+By default, local SQLite history is limited to 90 days and 50,000 observations across all event types. Oldest observations expire first. Unresolved status and known labels persist separately. A bounded queue protects memory during error bursts. A warning indicates dropped records or missing inventory. A crash may lose buffered events. Removing the integration removes this database. See [Privacy](PRIVACY.md) and [Watchdog](WATCHDOG.md).

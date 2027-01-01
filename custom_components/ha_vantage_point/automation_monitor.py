@@ -18,7 +18,7 @@ class AutomationMonitor:
         self.hass = hass
         self.monitor = monitor
         self.activity = Activity(options)
-        self.history = AutomationHistory(hass.config.path(".storage", DB_NAME))
+        self.history = AutomationHistory(hass.config.path(".storage", DB_NAME), options)
         self.lock = asyncio.Lock()
         self.healthy = True
         self.closed = False

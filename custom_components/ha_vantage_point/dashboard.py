@@ -106,7 +106,7 @@ async def websocket_test_notification(hass, connection, msg):
     {
         vol.Required("type"): f"{DOMAIN}/automation_dashboard",
         vol.Optional("view", default="activity"): vol.In(AUTO_VIEWS),
-        vol.Optional("days", default=7): vol.In((1, 7, 30, 90)),
+        vol.Optional("days", default=7): vol.In((1, 7, 30, 90, 365)),
         vol.Optional("kind", default="all"): vol.In(AUTO_TYPES),
         vol.Optional("grouped", default=False): bool,
         vol.Optional("review", default="all"): vol.In(
@@ -320,7 +320,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=logo1",
+                "module_url": f"{ASSET_PATH}/panel.js?v=storage1",
                 "embed_iframe": False,
                 "trust_external": False,
             }

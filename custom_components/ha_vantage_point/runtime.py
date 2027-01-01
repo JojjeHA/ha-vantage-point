@@ -26,6 +26,7 @@ from .ip_intelligence import (
 )
 from .monitor import Monitor
 from .notification_sounds import SoundSettings
+from .pruning import storage
 from .security_alerts import AlertSettings, AlertWorker
 from .security_history import DB_NAME, SecurityHistory
 from .system_alerts import SystemAlerts
@@ -41,14 +42,17 @@ class Runtime:
         self.hass = hass
         self.store = store
         self.monitor = Monitor(saved)
-        self.cerberus = Cerberus(self)
+        self.cerberus = Cerberus(self, options)
         self.automations = AutomationMonitor(hass, self.monitor, options)
         self.system = SystemHistory(
             hass.config.path(".storage", SYSTEM_DB), options, time()
         )
         self.system_failed = False
         self.saved = self.monitor.snapshot()
-        self.history = SecurityHistory(hass.config.path(".storage", DB_NAME))
+        days, limit = storage(options, "security")
+        self.history = SecurityHistory(
+            hass.config.path(".storage", DB_NAME), retention_days=days, max_events=limit
+        )
         self.lock = asyncio.Lock()
         self.active = True
         self.history_failed = False

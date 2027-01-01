@@ -1485,12 +1485,13 @@ def test_cerberus_capacity_and_pruning(tmp_path, monkeypatch):
         cerberus.DATABASES, "automation", (cerberus.AUTO_DB, "activity", 3)
     )
     values, flags, report = store.write(now, data)
-    assert flags["automation.capacity"] == 1
+    assert "automation.capacity" not in flags
+    assert report["automation"]["forecast"] == "learning"
     assert report["automation"]["removed_age"] == 1
     assert report["automation"]["removed_capacity"] == 1
     assert report["automation"]["estimated_days"] == 2
     assert "private" not in repr(report)
-    assert values["healthy"] == 3
+    assert values["healthy"] == 4
     store.remove()
     assert not store.path.exists()
 
@@ -1531,3 +1532,123 @@ def test_cerberus_disk_space(tmp_path, monkeypatch):
     )
     values, flags, _ = store.write(now, dict(flags={}, depth={}, drops={}, failed=0))
     assert flags["cerberus.disk"] == 3 and values["health"] == "critical"
+
+
+@pytest.mark.parametrize(
+    ("estimate", "expected", "level"),
+    [
+        (None, "unknown", 0),
+        (90, "ok", 0),
+        (30, "info", 0),
+        (25, "info", 0),
+        (14, "info", 0),
+        (13.99, "degraded", 1),
+        (7, "degraded", 1),
+        (6.99, "warning", 2),
+    ],
+)
+def test_capacity_boundaries(estimate, expected, level):
+    assert cerberus.assessment(estimate, 7, 90, 14) == (expected, level)
+    assert cerberus.assessment(estimate, 6.99, 90, 14)[1] == 0
+    assert cerberus.assessment(25, 7, 90, 30) == ("degraded", 1)
+    assert cerberus.assessment(7, 7, 7, 14) == ("ok", 0)
+
+
+def test_capacity_learning_survives_reload_and_short_history(tmp_path):
+    day = 86400
+    now = 1800000000
+    cerberus_stores(tmp_path, now)
+    options = {"automation_rows": 3}
+    db = _automation_data().AutomationHistory(tmp_path / cerberus.AUTO_DB, options)
+    data = dict(flags={"system.write": 3}, depth={}, drops={}, failed=0)
+    for i in range(9):
+        ts = now + i * day
+        db.write(
+            [(str(i), ts, "automation.a", "start", None, None, None)], set(), set(), ts
+        )
+        _, flags, report = cerberus.History(tmp_path, options).write(ts, data)
+        assert flags["system.write"] == 3
+        assert flags.get("automation.capacity", 0) == (2 if i >= 7 else 0)
+    assert report["automation"]["evidence_days"] == 8
+    assert report["automation"]["observed_days"] == 2
+
+
+def test_storage_migration_boundaries_and_manual_cleanup(tmp_path):
+    import sqlite3
+
+    day = 86400
+    now = 20000 * day + 3600
+    a, b = "automation.a", "automation.b"
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as old:
+        old.execute(
+            "CREATE TABLE activity(id TEXT PRIMARY KEY, ts REAL, entity TEXT, kind TEXT, other TEXT, target TEXT, detail TEXT)"
+        )
+        old.executemany(
+            "INSERT INTO activity VALUES(?,?,?,?,?,?,?)",
+            [
+                ("old", now - 365 * day, a, "start", None, None, None),
+                ("first", now - 364 * day, a, "start", None, None, None),
+                ("conf", now - 11 * day, a, "conflict", b, None, None),
+                ("err", now - 10 * day, a, "error", None, None, None),
+            ],
+        )
+    history = _automation_data().AutomationHistory(
+        path, {"automation_days": 7, "findings_days": 30}
+    )
+    rows = [
+        (str(i), now - offset, a, "start", None, None, None)
+        for i, offset in enumerate([8 * day, 7 * day + 1, 7 * day, day, 3600, 0])
+    ]
+    history.write(rows, set(), set(), now)
+    history.write(rows[2:], set(), set(), now)
+
+    def report(days, view="activity"):
+        result = history.report({a: (a, "on")}, {"view": view, "days": days}, now)
+        assert (
+            sum(r["starts"] for r in result["trend"]["buckets"])
+            == result["summary"]["starts"]
+        )
+        return result
+
+    assert report(1)["summary"]["starts"] == 3
+    assert report(7)["summary"]["starts"] == 4
+    assert report(30)["summary"]["starts"] == 6
+    assert report(365)["summary"]["starts"] == 7
+    assert report(365)["summary"]["unique_automations"]["conflicts"] == 2
+    assert report(30, "findings")["total"] == 2
+    assert history.manage("ack", "err") == 1
+    assert history.manage("delete", "err") == 1
+    assert report(365)["summary"]["errors"] == 0
+    history.manage("clear", b)
+    assert report(365)["summary"]["conflicts"] == 0
+    history.manage("clear", a)
+    assert report(365)["summary"]["starts"] == 0
+
+
+def test_independent_detail_limits_and_utc_midnight(tmp_path):
+    day = 86400
+    now = 20000 * day
+    history = _automation_data().AutomationHistory(
+        tmp_path / "data.db", {"automation_rows": 2, "findings_rows": 1}
+    )
+    rows = [
+        (str(i), now - offset, "automation.a", kind, None, None, None)
+        for i, (offset, kind) in enumerate(
+            [
+                (day, "error"),
+                (day, "burst"),
+                (day, "start"),
+                (60, "start"),
+                (60, "start"),
+                (60, "start"),
+            ]
+        )
+    ]
+    history.write(rows, set(), set(), now)
+    result = history.report({}, {"view": "findings", "days": 1}, now)
+    assert result["total"] == 1 and result["items"][0]["kind"] == "burst"
+    assert result["summary"]["starts"] == 2
+    assert result["trend"]["buckets"][-2]["starts"] == 2
+    annual = history.report({}, {"view": "activity", "days": 365}, now)
+    assert annual["summary"]["errors"] == 1 and annual["summary"]["starts"] == 4

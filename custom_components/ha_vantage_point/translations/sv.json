@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Starta lokal övervakning. I upp till 90 dagar sparas högst 50 000 säkerhetshändelser med IP-adresser och filtrerade sökvägs- och klientuppgifter samt 100 000 automationshändelser med entitets-ID och tidpunkter. Upp till 50 000 systemhändelser med källa, status och Core-version sparas i högst 90 dagar. Räknare, kändmarkeringar, senaste start och inställningar kan sparas längre. Externa IP-uppslag och notiser är avstängda från början."
+        "description": "Starta lokal övervakning. Standardgränser för 90 dagar är 50 000 säkerhetshändelser med IP-adresser, 100 000 automationsstarter, 50 000 fynd, 50 000 systemhändelser och 140 000 Cerberus-kontroller. Du kan ändra gränserna. Dagssummor med entitets-ID sparas separat i 365 UTC-dagar. Räknare, senaste start och inställningar kan sparas längre. Externa IP-uppslag och notiser är avstängda från början."
       }
     },
     "abort": {
@@ -187,7 +187,8 @@
           "notification_sounds": "Notifieringsljud",
           "automation_monitor": "Automation Monitor",
           "automation_alerts": "Automationsnotiser",
-          "system_alerts": "Systemnotiser"
+          "system_alerts": "Systemnotiser",
+          "storage": "Lagring och historik"
         }
       },
       "security_alerts": {
@@ -295,6 +296,23 @@
           "sys_delay": "Uppstartsfördröjning (minuter)",
           "sys_cooldown": "Minsta tid mellan sammanfattningar (minuter)"
         }
+      },
+      "storage": {
+        "title": "Lagring och historik",
+        "data": {
+          "minimum_history_days": "Minsta önskade historik (dagar)",
+          "security_days": "Checkpoint Charlie – dagar",
+          "security_rows": "Checkpoint Charlie – högsta antal poster",
+          "automation_days": "Automationsstarter – dagar",
+          "automation_rows": "Automationsstarter – högsta antal poster",
+          "findings_days": "Automationsfynd – dagar",
+          "findings_rows": "Automationsfynd – högsta antal poster",
+          "system_days": "System Monitor – dagar",
+          "system_rows": "System Monitor – högsta antal poster",
+          "cerberus_days": "Cerberus – dagar",
+          "cerberus_rows": "Cerberus – högsta antal poster"
+        },
+        "description": "Sänkta gränser kan radera äldre poster permanent vid nästa rensning. Säkerhetskopiera först. Den första gränsen som nås gäller. Miniminivån styr Cerberus prognos efter sju dygn och begränsas av varje vald lagringstid. Dagssummor per automation sparas separat i 365 UTC-dagar."
       }
     },
     "error": {

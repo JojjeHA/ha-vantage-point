@@ -29,6 +29,7 @@ from .notification_sounds import (
     SoundSettings,
     valid_sound,
 )
+from .pruning import FIELDS
 from .security_alerts import (
     DEFAULTS,
     RANGES,
@@ -74,8 +75,24 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
                 "automation_alerts",
                 "system_alerts",
                 "risk_thresholds",
+                "storage",
             ],
         )
+
+    async def async_step_storage(self, user_input=None):
+        opts = self.config_entry.options
+        if user_input is not None:
+            values = {k: int(user_input[k]) for k in FIELDS}
+            return self._save_alert_options(values)
+        schema = {
+            vol.Required(k, default=opts.get(k, default)): NumberSelector(
+                NumberSelectorConfig(
+                    min=low, max=high, step=1, mode=NumberSelectorMode.BOX
+                )
+            )
+            for k, (default, low, high) in FIELDS.items()
+        }
+        return self.async_show_form(step_id="storage", data_schema=vol.Schema(schema))
 
     async def async_step_system_alerts(self, user_input=None):
         opts = self.config_entry.options

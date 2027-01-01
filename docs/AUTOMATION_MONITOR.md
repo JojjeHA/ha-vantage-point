@@ -8,7 +8,7 @@ Each overview card shows the number of events and, below it, the number of disti
 
 | View | What to check |
 | --- | --- |
-| Overview | Enabled and loaded automation counts, starts, logged execution errors, suspected loops and conflicts. Select a metric to inspect the matching records. The chart uses UTC intervals for the past 24 hours or 7, 30 or 90 days. |
+| Overview | Enabled and loaded automation counts, starts, logged execution errors, suspected loops and conflicts. Select a metric to inspect the matching records. The chart uses UTC intervals for the past 24 hours or 7, 30 or 90 days. The annual view covers 365 UTC dates including today. |
 | Automations | Search the current inventory by friendly name or entity ID. Sort by starts, name, logged errors, bursts or conflicts. Last observed start may precede the selected period. |
 | Findings | Filter by error, possible loop or possible conflict. Search by automation or target ID. For a conflict the earlier command is shown first. Check each automation's **Traces** at the displayed time before changing anything. |
 | Inactivity | Select 30 or 90 days of accumulated enabled observation time since the last start or reset. This threshold is independent of the chart period. The list starts empty. |
@@ -81,6 +81,14 @@ Dashboard times follow the profile's 12/24-hour preference. Chart time buckets s
 
 Use **Settings → Devices & services → HA Vantage Point → Configure → Automation Monitor** to change the burst threshold, conflict window or exclusions. Exclusions affect future detail collection and the current inventory. Prior findings and historical totals remain until pruned. Dashboard lists display 25 rows per page.
 
-Local data is separate from security history in `.storage/ha_vantage_point_automations.db`. Up to 100,000 observations or 90 days are retained, whichever comes first. Coverage counters and last-start summaries persist separately for tracked entities. Entity IDs, timestamps, finding types, command direction and intervals can reveal household activity. No raw action payloads are stored. Protect backups. Data is buffered until a periodic flush, panel read or orderly shutdown. A crash or queue overflow can lose recent data. Removing the integration removes this database.
+Local data is separate from security history in `.storage/ha_vantage_point_automations.db`. By default, the database holds up to 100,000 starts and 50,000 findings independently for up to 90 days. Daily counts with entity IDs persist for 365 UTC days. See [storage settings](WATCHDOG.md#storage-reports). Coverage counters and last-start summaries persist separately for tracked entities. Entity IDs, timestamps, finding types, command direction and intervals can reveal household activity. No raw action payloads are stored. Protect backups. Data is buffered until a periodic flush, panel read or orderly shutdown. A crash or queue overflow can lose recent data. Removing the integration removes this database.
+
+### Daily totals and detail
+
+The first write after upgrade counts existing rows once before pruning. Previously deleted records cannot be reconstructed. Automatic cleanup preserves daily totals for starts, errors, possible loops and conflicts. A high volume of starts cannot evict findings. Daily totals store UTC dates, counts, automation IDs and the other participant in conflicts. They omit targets, exact timestamps and command details.
+
+The 24-hour chart uses retained detail. Rolling 7, 30 and 90 day charts use daily totals for complete UTC dates and retained detail at the edges. If those partial dates have expired, the result can be low. For the 365-day view, even today's counts come from daily totals. Findings always lists retained details only. Its rows can therefore be fewer than the counts on Overview.
+
+**Delete finding** subtracts that occurrence from its daily count. **Clear history** also removes daily totals for the selected entity and shared conflicts. Acknowledging a finding keeps the count.
 
 **First check:** run an existing harmless automation once. Refresh **Automation Monitor → Automations**, search for its name and check the start count and timestamp. Reload the integration and confirm the count persists. Avoid manually running locks, doors, alarms or heating just to generate statistics.

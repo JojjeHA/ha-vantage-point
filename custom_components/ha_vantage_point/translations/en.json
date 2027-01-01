@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Start local monitoring. For up to 90 days, HA Vantage Point stores up to 50,000 security events with IP addresses and redacted route and client labels, plus up to 100,000 automation observations with entity IDs and timestamps. Up to 50,000 system events with source labels, status and Core versions are kept for up to 90 days. Counters, known labels, last starts and settings can persist longer. External IP lookups and notifications are off by default."
+        "description": "Start local monitoring. Default limits for 90 days are 50,000 security events with IP addresses, 100,000 automation starts, 50,000 findings, 50,000 system events and 140,000 Cerberus checks. You can change these limits. Daily counts with entity IDs are stored separately for 365 UTC days. Counters, last starts and settings can persist longer. External IP lookups and notifications are off by default."
       }
     },
     "abort": {
@@ -187,7 +187,8 @@
           "notification_sounds": "Notification sounds",
           "automation_monitor": "Automation Monitor",
           "automation_alerts": "Automation notifications",
-          "system_alerts": "System notifications"
+          "system_alerts": "System notifications",
+          "storage": "Storage & retention"
         }
       },
       "security_alerts": {
@@ -295,6 +296,23 @@
           "sys_delay": "Startup delay (minutes)",
           "sys_cooldown": "Minimum time between summaries (minutes)"
         }
+      },
+      "storage": {
+        "title": "Storage & retention",
+        "data": {
+          "minimum_history_days": "Minimum desired history (days)",
+          "security_days": "Checkpoint Charlie – days",
+          "security_rows": "Checkpoint Charlie – maximum records",
+          "automation_days": "Automation starts – days",
+          "automation_rows": "Automation starts – maximum records",
+          "findings_days": "Automation findings – days",
+          "findings_rows": "Automation findings – maximum records",
+          "system_days": "System Monitor – days",
+          "system_rows": "System Monitor – maximum records",
+          "cerberus_days": "Cerberus – days",
+          "cerberus_rows": "Cerberus – maximum records"
+        },
+        "description": "Lower limits can permanently delete older records at the next cleanup. Back up first. The first limit reached applies. The minimum controls Cerberus forecasts after seven days and is capped by each retention period. Daily totals per automation are stored separately for 365 UTC days."
       }
     },
     "error": {
