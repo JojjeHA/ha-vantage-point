@@ -48,6 +48,8 @@ globalThis.HTMLElement.prototype.attachShadow = function () { this.shadowRoot = 
 const ui = new Panel();
 const loads = [];
 ui._load = () => loads.push(ui._tab);
+let builds=0;
+Object.defineProperty(root,"innerHTML",{set(value){builds++;this.markup=value;},get(){return this.markup;}});
 ui._build();
 ui._build(); // Language changes rebuild the markup. Each event must run once.
 function dispatch(type, target) {
@@ -83,8 +85,14 @@ const sentTests = [];
 ui._hass = {user:{is_admin:true},callWS:async q=>{sentTests.push(q);return {result:"accepted"};}};
 root.querySelector("#test-level").value="high";
 const testButton={dataset:{action:"send-test"},disabled:false};
-globalThis.window={confirm:()=>false};
+let question;
+globalThis.window={confirm:q=>{question=q;return false;}};
 click(testButton);
+assert.doesNotMatch(question,/Focus/);
+root.querySelector("#test-level").value="critical";
+click(testButton);
+assert.match(question,/Focus/);
+root.querySelector("#test-level").value="high";
 assert.equal(sentTests.length,0);
 window.confirm=()=>true;
 click(testButton);
@@ -96,7 +104,9 @@ assert.match(root.querySelector("#test-result").textContent,/accepted/);
 
 click({dataset:{module:"auto"}});
 assert.equal(ui._tab,"activity");
-assert.match(root.innerHTML,/Automation Monitor/);
+assert.match(root.querySelector("#panel-view").innerHTML,/Automation Monitor/);
+assert.match(root.querySelector("#panel-view").innerHTML,/class="brand-icon" width="39" height="39"/);
+assert.equal(builds,1);
 const auto={view:"activity",summary:{enabled:10,total:12,starts:5,errors:1,idle30:0,idle90:0,conflicts:1,bursts:0},items:[{name:"<script>",entity:"automation.demo",state:"on",starts:5}],trend:{bucket_seconds:86400,buckets:[{time_utc:event.time_utc,starts:5,errors:1}]}};
 const markup=ui._automation(auto);
 assert.doesNotMatch(markup,/undefined automations/);
@@ -229,7 +239,7 @@ await ui._manage({dataset:{action:"confirm-delete",key:issue.id}});
 assert.deepEqual(changes.at(-1),{type:"ha_vantage_point/automation_review",action:"delete",key:issue.id,confirm:issue.id});
 console.log("Finding filters, exception badge and single deletion checks passed.");
 click({dataset:{module:"system"}});
-assert.match(root.innerHTML,/System Monitor/);
+assert.match(root.querySelector("#panel-view").innerHTML,/System Monitor/);
 const sysData={view:"overview",summary:{error:4,critical:1,groups:2,attention:1},trend:{bucket_seconds:86400,buckets:[{time_utc:event.time_utc,failures:4,bans:1}]},items:[{source:"<script>",kind:"error",detail:"timeout",count:4,key:"k"}],live:true};
 assert.match(ui._systemView(sysData),/Errors over time/);
 assert.match(ui._systemView(sysData),/&lt;script&gt;/);
@@ -257,3 +267,5 @@ const statsHtml=ui._systemView({...sysData,view:"integrations",items:[{source:"d
 assert.match(statsHtml,/1 h 1 min/);
 assert.match(statsHtml,/Mute notifications/);
 console.log("System occurrence review, counters and exceptions passed.");
+
+assert.equal(builds,1,"Module changes must preserve the stylesheet");
