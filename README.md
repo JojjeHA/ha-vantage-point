@@ -15,7 +15,7 @@ HA Vantage Point helps you investigate failed sign-ins, automation errors and ov
 | [System Monitor](docs/SYSTEM_MONITOR.md) | Review system errors and integration health, with optional issue and recovery notifications. |
 | [Watchdog · Cerberus](docs/WATCHDOG.md) | Check monitoring health, storage, retention and coverage. |
 
-The administrator panel includes Checkpoint Charlie, Automation Monitor and System Monitor. All four modules contribute to 34 sensors on one device. Use [Storage & retention](docs/WATCHDOG.md#storage-reports) to adjust local history limits.
+The administrator panel includes Checkpoint Charlie, Automation Monitor, System Monitor and Cerberus. All four modules contribute to 34 sensors on one device. Use [Storage & retention](docs/WATCHDOG.md#storage-reports) to adjust local history limits.
 
 ## Installation
 

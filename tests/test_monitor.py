@@ -1652,3 +1652,49 @@ def test_independent_detail_limits_and_utc_midnight(tmp_path):
     assert result["trend"]["buckets"][-2]["starts"] == 2
     annual = history.report({}, {"view": "activity", "days": 365}, now)
     assert annual["summary"]["errors"] == 1 and annual["summary"]["starts"] == 4
+
+
+def test_cerberus_dashboard_episodes_and_timeline(tmp_path):
+    import sqlite3
+
+    view = import_module("vantage_test.cerberus_dashboard")
+    now = 1800000000
+    store = cerberus_stores(tmp_path, now)
+    for i, level in enumerate([0, 1, 1, 1, 2, 0, 0, 3]):
+        flags = {"automation.queue": level} if level else {}
+        store.write(now - 420 + 60 * i, dict(flags=flags, depth={}, drops={}, failed=0))
+    data = view.history(store.path, "incidents", 1, 0, now)
+    assert data["total"] == 2
+    latest, previous = data["items"]
+    assert latest["peak"] == "critical" and latest["cleared"] is None
+    assert previous["first"] == cerberus.stamp(now - 360)
+    assert previous["peak"] == "warning" and previous["cleared"] == cerberus.stamp(
+        now - 120
+    )
+    assert previous["last"] == cerberus.stamp(now - 180)
+    timeline = view.history(store.path, "timeline", 1, 0, now)
+    assert (
+        timeline["step"] == 3600 and sum(i["samples"] for i in timeline["items"]) == 8
+    )
+    assert timeline["items"][0]["peak"] == "critical"
+    with sqlite3.connect(store.path) as db:
+        db.executemany(
+            "INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?)",
+            [
+                (
+                    now - 10000 + i * 60,
+                    '{"system.logging":3}' if i % 2 else "{}",
+                    "tick",
+                    0,
+                    60,
+                    0,
+                    0,
+                    0,
+                    1,
+                )
+                for i in range(60)
+            ],
+        )
+    data = view.history(store.path, "incidents", 7, 1, now)
+    assert data["total"] == 32 and len(data["items"]) == 7
+    assert view.history(store.path, "timeline", 7, 0, now)["step"] == 86400

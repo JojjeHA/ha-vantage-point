@@ -3,6 +3,43 @@ const COMMAND = "ha_vantage_point/security_dashboard";
 const ASSETS = new URL(".", import.meta.url);
 const TABS = ["overview", "events", "sources", "alerts"];
 const AUTO_TABS=["activity","inventory","findings","inactivity","exceptions"];
+const WD_LABELS={
+      status:["Status","Status"],
+      writers:["History writes","Historikskrivning"],writeOk:["No reported error","Inget rapporterat fel"],
+      window:["Losses, failed channels and gaps cover the last 24 hours. Queue depths reflect the latest check.","Förluster, misslyckade kanaler och avbrott gäller de senaste 24 timmarna. Köerna visar senaste kontrollen."],
+      files:["Database files","Databasfiler"],minDays:["Minimum days","Minsta antal dagar"],
+      module:["Cerberus","Cerberus"],subtitle:["Monitoring health and local storage","Övervakningens hälsa och lokal lagring"],
+      modules:["Modules","Moduler"],storage:["Storage","Lagring"],diagnostics:["Diagnostics","Diagnostik"],
+      incidents:["Incidents","Incidenter"],timeline:["Timeline","Tidslinje"],overview:["Overview","Översikt"],
+      loading:["Loading Cerberus…","Hämtar Cerberus…"],failedLoad:["Could not load Cerberus.","Kunde inte läsa in Cerberus."],
+      healthy:["Healthy","Frisk"],degraded:["Degraded","Nedsatt"],warning:["Warning","Varning"],critical:["Critical","Kritisk"],
+      unknown:["Unknown","Okänd"],ok:["On target","Uppnått mål"],learning:["Learning","Samlar underlag"],info:["Below target","Under målet"],
+      security:["Checkpoint Charlie","Checkpoint Charlie"],automation:["Automation Monitor","Automation Monitor"],system:["System Monitor","System Monitor"],cerberus:["Cerberus","Cerberus"],
+      good:["Healthy modules","Friska moduler"],activeNow:["Active incidents","Aktiva incidenter"],uptime:["Monitoring uptime · 24 h","Övervakningstid · 24 h"],
+      gaps:["Monitoring gaps","Avbrott"],last:["Last successful check","Senaste lyckade kontroll"],health:["Health","Hälsa"],
+      clear:["No active incidents","Inga aktiva incidenter"],check:["Check","Kontroll"],level:["Severity","Allvarlighetsgrad"],
+      history:["Recorded incidents","Registrerade incidenter"],first:["First observed","Först observerad"],latest:["Last observed","Senast observerad"],
+      cleared:["Cleared at","Återställd"],peak:["Peak severity","Högsta nivå"],unresolved:["No recorded recovery","Ingen registrerad återställning"],
+      note:["Consecutive checks are grouped within the selected period. Times reflect retained samples.","Kontroller i följd grupperas inom vald period. Tiderna bygger på sparade mätningar."],
+      empty:["No observations in this period","Inga observationer under perioden"],missing:["History unavailable. Live status is shown separately.","Historiken är otillgänglig. Aktuell status visas separat."],
+      size:["Database size","Databasstorlek"],free:["Free disk space","Ledigt diskutrymme"],growth:["Growth · 24 h","Tillväxt · 24 h"],growth_week:["Growth · 7 days","Tillväxt · 7 dagar"],
+      store:["History","Historik"],rows:["Records / limit","Poster / gräns"],rate:["Records per day","Poster per dag"],forecast:["Forecast","Prognos"],
+      target:["Estimated / target days","Prognos / mål i dagar"],suggested:["Suggested capacity","Föreslagen kapacitet"],evidence:["Evidence (days)","Underlag (dagar)"],
+      removed:["Removed by age / limit","Rensade efter ålder / gräns"],starts:["Automation starts","Automationsstarter"],findings:["Automation findings","Automationsfynd"],
+      capacityNote:["Updated about every 15 minutes. Forecasts need seven days of evidence before they affect health.","Uppdateras ungefär var 15:e minut. Prognoser påverkar hälsan först efter sju dagars underlag."],
+      daily:["Daily summary rows · 365 UTC days","Dagssummor i antal rader · 365 UTC-dagar"],samples:["Checks","Kontroller"],sessions:["Session starts","Sessionsstarter"],
+      dropped:["Dropped records","Förlorade poster"],failed:["Failed channels","Misslyckade kanaler"],pending:["Pending records","Väntande poster"],recoveries:["Cleared checks","Återställda kontroller"],
+      queues:["Queues","Köer"],automation_errors:["Automation errors","Automationsfel"],source:["Module","Modul"],hour:["Hour (UTC)","Timme (UTC)"],day:["Day (UTC)","Dygn (UTC)"],
+      trend:["Peak severity per interval. Grey marks intervals with no samples.","Högsta nivå per intervall. Grått markerar intervall utan mätningar."],
+      waiting:["Waiting for the first successful check","Väntar på första lyckade kontrollen"],unavailable:["Unavailable","Otillgänglig"],
+      queue:["Queue pressure","Köbelastning"],heartbeat:["Delayed check","Försenad kontroll"],write:["Write failure","Skrivfel"],read:["Read failure","Läsfel"],capacity:["History capacity","Historikkapacitet"],
+      retention:["Overdue cleanup","Försenad rensning"],logging:["Logging","Loggning"],listeners:["Event listeners","Händelselyssnare"],delivery:["Notification delivery","Notisleverans"],
+      gap:["Monitoring gap","Övervakningsavbrott"],loss:["Lost records","Förlorade poster"],disk:["Disk space","Diskutrymme"],notification:["Notification channel","Notiskanal"],
+      no_target:["Missing destination","Mottagare saknas"],notify_action:["Notification action","Notisåtgärd"],notify_entity:["Notification entity","Notisentitet"],
+      persistent:["Persistent notifications","Beständiga notiser"],alert_task:["Notification task","Notisprocess"],lookup_task:["IP lookup task","IP-uppslag"],intelligence:["IP Intelligence","IP Intelligence"]
+    };
+const WD_TABS=["overview","modules","incidents","storage","timeline","diagnostics"];
+const WD_PERIOD=["incidents","timeline"];
 const SYSTEM_TABS=["overview","incidents","records","integrations","timeline","sysMuted"];
 const TEXT = {
   en: {
@@ -355,7 +392,7 @@ const esc = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"
 const number = v => typeof v === "number" && Number.isFinite(v) ? v : null;
 const safeClass = v => ["normal","low","medium","high","critical","active","inactive","ready","checking","disabled","unavailable","storage_error","auth_error","delivery_error","local_limit","provider_limit","quiet_hours","cooldown","dispatching","dispatched","partial","failed","reserved","fresh","stale","external","local","unknown","not_checked","not_eligible"].includes(v) ? v : "unknown";
 const icon = name => `<ha-icon icon="mdi:${esc(name)}" aria-hidden="true"></ha-icon>`;
-const tabIcon = {records:"format-list-bulleted",sysMuted:"bell-off-outline",incidents:"alert-circle-outline",integrations:"puzzle-outline",timeline:"timeline-clock-outline",exceptions:"tune-variant",activity:"chart-bar",inventory:"robot-outline",findings:"alert-circle-outline",inactivity:"timer-outline",overview:"view-dashboard-outline",events:"format-list-bulleted",sources:"ip-network-outline",alerts:"bell-outline"};
+const tabIcon = {modules:"puzzle-outline",storage:"database-outline",diagnostics:"stethoscope",records:"format-list-bulleted",sysMuted:"bell-off-outline",incidents:"alert-circle-outline",integrations:"puzzle-outline",timeline:"timeline-clock-outline",exceptions:"tune-variant",activity:"chart-bar",inventory:"robot-outline",findings:"alert-circle-outline",inactivity:"timer-outline",overview:"view-dashboard-outline",events:"format-list-bulleted",sources:"ip-network-outline",alerts:"bell-outline"};
 
 class VantagePointPanel extends HTMLElement {
   constructor() {
@@ -377,7 +414,7 @@ class VantagePointPanel extends HTMLElement {
       clearTimeout(this._debounce);
       this._debounce = setTimeout(() => this._load(), 300);
     });
-    this._grouping="grouped";this._system=false;this._sysFilter="all";this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="open";
+    this._wd=false;this._grouping="grouped";this._system=false;this._sysFilter="all";this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="open";
     this._tab="overview"; this._days=7; this._page=0; this._query=""; this._scope="all";
     this._kind="all"; this._sort="failures"; this._severity="all";
     this._request=0; this._profileRequest=0; this._loading=false; this._data=null; this._lang="en";
@@ -425,7 +462,8 @@ class VantagePointPanel extends HTMLElement {
     if(!v)return "—"; const d=new Date(v); if(!Number.isFinite(d.getTime()))return "—";
     const options=timeOnly?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"};
     Object.assign(options,this._clock());
-    if((this._auto||this._system)&&!timeOnly)options.second="2-digit";
+    if(((this._auto&&this._days===365)||this._wd)&&!timeOnly)options.year="numeric";
+    if((this._auto||this._system||this._wd)&&!timeOnly)options.second="2-digit";
     try{return new Intl.DateTimeFormat(this._lang,{...options,timeZone:utc?"UTC":this._hass?.config?.time_zone}).format(d);}
     catch{return new Intl.DateTimeFormat(this._lang,options).format(d);}
   }
@@ -562,12 +600,63 @@ class VantagePointPanel extends HTMLElement {
     <section class="card table-card"><div class="section-heading"><h2>${t("topRuns")}</h2><button class="text-button" data-go="inventory">${t("inventory")} ${icon("chevron-right")}</button></div>${this._autoTable(d.items,d.view)}</section>
     <p class="footnote">${t("bursts")}: ≥ ${n(d.threshold)} ${t("perMinute")} · ${t("conflicts")}: ≤ ${n(d.window)} s</p>`+hint;
   }
+  _wdLabel(key){
+    return WD_LABELS[key]?.[this._lang==="sv"?1:0]??this.t(key);
+  }
+  _wdPill(level){
+    const tone=({healthy:"active",ok:"active",learning:"low",info:"low",degraded:"medium",warning:"high",critical:"critical"})[level]||"unknown";
+    return `<span class="wd-state">${this._pill(tone,this._wdLabel(level||"unknown"))}</span>`;
+  }
+  _watchdog(d){
+    const t=k=>esc(this._wdLabel(k)),n=v=>esc(this.n(v)),date=v=>esc(this.date(v)),pill=v=>this._wdPill(v);
+    const s=d.status, items=d.items||[], checks=Object.entries(d.checks||{});
+    const check=k=>k.split(".").map(t).join(" · ");
+    const empty=k=>`<div class="empty">${t(k)}</div>`;
+    const card=(title,body,note="")=>`<section class="card table-card wd-card"><div class="section-heading"><div><h2>${t(title)}</h2>${note?`<p>${t(note)}</p>`:""}</div></div>${body}</section>`;
+    const table=(headers,rows)=>rows.length?`<div class="table-scroll"><table><thead><tr>${headers.map(h=>`<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:empty("empty");
+    const metrics=rows=>`<div class="metrics">${rows.map(([key,val,i,tab])=>`<${tab?'button data-tab="'+tab+'"':'div'} class="card metric wd-metric"><span class="metric-label">${t(key)}</span><strong>${val}</strong><span class="metric-icon">${icon(i)}</span></${tab?"button":"div"}>`).join("")}</div>`;
+    const unit=(k,u)=>s[k]==null?"—":n(s[k])+` <small>${u}</small>`;
+    const live=card("activeNow",checks.length?table(["check","level"],checks.map(([k,v])=>[check(k),pill(v)])):empty(d.last_check?"clear":"waiting"));
+    const banner=`<section class="card auto-banner"><div>${icon("dog-side")} Cerberus ${pill(s.health)}</div><span>${d.last_check?t("last")+" · "+date(d.last_check):t("waiting")}</span></section>`;
+    const modules=card("modules",table(["source","health","last","activeNow"],Object.entries(d.modules).map(([k,v])=>[t(k),pill(v),date(d.beats[k]),n(checks.filter(([name])=>name.startsWith(k+".")).length)])));
+    const writes=()=>card("writers",table(["source","status"],Object.entries(d.writers||{}).map(([k,v])=>[t(k),this._pill(v==null?"unknown":v?"active":"critical",this._wdLabel(v==null?"unknown":v?"writeOk":"write"))])));
+    if(d.view==="overview")return banner+metrics([
+      ["good",(s.health==="unknown"?"—":n(s.healthy))+" / 4","puzzle-outline","modules"],["activeNow",n(s.incidents),"alert-circle-outline","incidents"],
+      ["uptime",unit("uptime","%"),"pulse","timeline"],["size",unit("size","MB"),"database-outline","storage"]
+    ])+modules+live;
+    if(d.view==="modules")return modules+writes()+live;
+    if(d.view==="incidents")return live+card("history",d.history_unavailable?empty("missing"):table(["check","peak","first","latest","cleared"],items.map(r=>[check(r.check),pill(r.peak),date(r.first),date(r.last),r.cleared?date(r.cleared):t("unresolved")]))+this._pagination(d),"note");
+    if(d.view==="storage"){
+      const rows=[];
+      const add=(name,r)=>rows.push([t(name),r.unavailable?t("unavailable"):`${n(r.records)} / ${n(r.limit)}<progress max="${number(r.limit)||1}" value="${number(r.records)||0}"></progress>`,n(r.per_day),n(r.estimated_days)+" / "+n(r.retention_days),pill(r.forecast),n(r.evidence_days),n(r.suggested_capacity),n(r.removed_age)+" / "+n(r.removed_capacity),n(r.minimum_days)]);
+      for(const [k,r] of Object.entries(d.databases)){
+        add(k==="automation"?"starts":k,r);
+        if(r.findings)add("findings",r.findings);
+      }
+      return metrics([["size",unit("size","MB"),"database-outline"],["free",unit("free","GB"),"harddisk"],["growth",unit("growth","MB"),"trending-up"],["growth_week",unit("growth_week","MB"),"chart-line"]])+
+        card("storage",table(["store","rows","rate","target","forecast","evidence","suggested","removed","minDays"],rows)+`<p class="footnote">${t("daily")} · ${n(d.databases.automation?.daily_rows)}</p>`,"capacityNote")+card("files",table(["source","MB"],Object.entries(d.databases).map(([k,r])=>[t(k),r.bytes==null?"—":n(r.bytes/1e6)])));
+    }
+    if(d.view==="timeline"){
+      if(d.history_unavailable)return banner+empty("missing");
+      const hourly=d.step===3600, fmt=new Intl.DateTimeFormat(this._lang,{month:"short",day:"numeric",year:"numeric",...(hourly?{hour:"2-digit",hourCycle:"h23"}:{}),timeZone:"UTC"});
+      const label=ts=>esc(fmt.format(new Date(ts)));
+      const end=Math.floor(Date.parse(d.generated_at)/1000/d.step), map=new Map(items.map(r=>[Date.parse(r.time)/1000/d.step,r]));
+      const cells=Array.from({length:this._days*86400/d.step+1},(_,i)=>{
+        const id=end-i,r=map.get(id);
+        return `<span class="wd-block ${esc(r?.peak||"unknown")}" title="${label(id*d.step*1000)} · ${t(r?.peak||"unknown")}"></span>`;
+      }).reverse().join("");
+      return card("timeline",`<div class="wd-band" aria-hidden="true">${cells}</div>`+table([hourly?"hour":"day","peak","samples","gaps","dropped","failed","sessions"],items.map(r=>[label(r.time),pill(r.peak),n(r.samples),n(r.gaps),n(r.dropped),n(r.failed),n(r.starts)])),"trend");
+    }
+    return banner+`<p class="footnote">${t("window")}</p>`+metrics([["pending",n(s.pending),"tray-full"],["dropped",n(s.dropped),"database-alert-outline"],["failed",n(s.failed),"bell-alert-outline"],["gaps",n(s.gaps),"timer-alert-outline"]])+
+      card("queues",table(["source","pending"],Object.entries(d.queues).map(([k,v])=>[t(k),n(v)])))+
+      writes()+card("diagnostics",table(["check","status"],[["IP Intelligence",t(d.ip_intelligence)],[t("recoveries")+" · 24 h",n(s.recoveries)]]))+live;
+  }
   _build(){
     if(this._dialog()?.open)this._closeProfile();
-    const t=k=>this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
+    const t=k=>this._wd?this._wdLabel(k):this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     // Keep the loaded stylesheet attached while rebuilding module content.
     if(!this._built){
-      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=system3",ASSETS).href)}"><div id="panel-view"></div>`;
+      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=cerberus1",ASSETS).href)}"><div id="panel-view"></div>`;
     }
     this.shadowRoot.querySelector("#panel-view").innerHTML=`
       <div class="shell">
@@ -576,10 +665,10 @@ class VantagePointPanel extends HTMLElement {
           <div class="header-actions"><span id="header-status"></span><a class="icon-button settings" href="/config/integrations" title="${esc(t("settings"))}" aria-label="${esc(t("settings"))}">${icon("cog-outline")}</a>
           <button class="icon-button" data-action="refresh" title="${esc(t("refresh"))}" aria-label="${esc(t("refresh"))}">${icon("refresh")}</button></div></header>
         <main class="main">
-          <nav class="modules" aria-label="${esc(t("modules"))}">${[["security","module","shield-outline"],["auto","autoTitle","robot-outline"],["system","sysTitle","server-outline"]].map(([key,title,i])=>`<button data-module="${key}" aria-pressed="${key===(this._system?"system":this._auto?"auto":"security")}">${icon(i)}${esc(this.t(title))}</button>`).join("")}</nav>
+          <nav class="modules" aria-label="${esc(t("modules"))}">${[["security","module","shield-outline"],["auto","autoTitle","robot-outline"],["system","sysTitle","server-outline"],["wd","Cerberus","dog-side"]].map(([key,title,i])=>`<button data-module="${key}" aria-pressed="${key===(this._wd?"wd":this._system?"system":this._auto?"auto":"security")}">${icon(i)}${esc(this.t(title))}</button>`).join("")}</nav>
           <div class="heading"><div><h1>${esc(t("module"))}</h1><p>${esc(t("subtitle"))}</p></div>
-            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days" ${["sysMuted","inactivity","exceptions"].includes(this._tab)?"hidden":""}>${(this._auto?[1,7,30,90,365]:[1,7,30,90]).map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
-          <nav class="tabs" aria-label="${esc(t("module"))}">${(this._system?SYSTEM_TABS:this._auto?AUTO_TABS:TABS).map(k=>`<button data-tab="${k}" class="tab ${k===this._tab?"selected":""}" aria-pressed="${k===this._tab}">${icon(tabIcon[k])}<span>${esc(t(k))}</span></button>`).join("")}</nav>
+            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days" ${(this._wd?!WD_PERIOD.includes(this._tab):["sysMuted","inactivity","exceptions"].includes(this._tab))?"hidden":""}>${(this._auto?[1,7,30,90,365]:[1,7,30,90]).map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
+          <nav class="tabs" aria-label="${esc(t("module"))}">${(this._wd?WD_TABS:this._system?SYSTEM_TABS:this._auto?AUTO_TABS:TABS).map(k=>`<button data-tab="${k}" class="tab ${k===this._tab?"selected":""}" aria-pressed="${k===this._tab}">${icon(tabIcon[k])}<span>${esc(t(k))}</span></button>`).join("")}</nav>
           <div id="filters"></div><div id="message" aria-live="polite"></div><div id="content" aria-busy="false"></div>
         </main>
       </div>
@@ -704,7 +793,9 @@ class VantagePointPanel extends HTMLElement {
     if(button.dataset.module){
       const mode=button.dataset.module==="auto";
       const system=button.dataset.module==="system";
-      if(this._auto===mode&&this._system===system)return;
+      const wd=button.dataset.module==="wd";
+      if(this._auto===mode&&this._system===system&&this._wd===wd)return;
+      this._wd=wd;
       this._system=system;this._sysFilter="all";
       clearTimeout(this._debounce);this._request++;this._data=null;this._auto=mode;
       if(!mode&&this._days===365)this._days=90;this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._review="open";this._scope=this._kind=this._severity="all";
@@ -728,7 +819,7 @@ class VantagePointPanel extends HTMLElement {
     if(this._auto&&AUTO_TABS.includes(button.dataset.go)){
       this._selectTab(button.dataset.go,button.dataset.finding);return;
     }
-    if(tab&&(this._system?SYSTEM_TABS:this._auto?AUTO_TABS:TABS).includes(tab)){this._selectTab(tab);return;}
+    if(tab&&(this._wd?WD_TABS:this._system?SYSTEM_TABS:this._auto?AUTO_TABS:TABS).includes(tab)){this._selectTab(tab);return;}
     if(action==="send-test")return this._testNotification(button);
     if(action==="refresh"||action==="retry")this._load();
     else if(action==="profile")this._openProfile(button.dataset.ip);
@@ -739,6 +830,7 @@ class VantagePointPanel extends HTMLElement {
   }
   _selectTab(tab,finding,filter="all",search=""){if(this._tab===tab)return;this._sysFilter=filter;
     this._review="open";this._finding=["error","burst","conflict"].includes(finding)?finding:"all";
+    if(this._wd)this.shadowRoot.querySelector("#days").hidden=!WD_PERIOD.includes(tab);
     if(this._auto||this._system){this.shadowRoot.querySelector("#days").hidden=["sysMuted","inactivity","exceptions"].includes(tab);this._order="starts";}clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query=search;this._scope="all";this._kind="all";this._severity="all";
     for(const b of this.shadowRoot.querySelectorAll("[data-tab]")){b.classList.toggle("selected",b.dataset.tab===tab);b.setAttribute("aria-pressed",String(b.dataset.tab===tab));}
     this._filters();this._data=null;this._content().replaceChildren();this._load();
@@ -760,16 +852,16 @@ class VantagePointPanel extends HTMLElement {
     const content=this._content(),message=this.shadowRoot.querySelector("#message"),token=++this._request;
     if(!this._hass?.user?.is_admin){this._loading=false;content.setAttribute("aria-busy","false");this._data=null;content.innerHTML=`<div class="empty card">${esc(this.t("access"))}</div>`;this.shadowRoot.querySelector("#header-status").replaceChildren();this.shadowRoot.querySelector("#updated").replaceChildren();message.replaceChildren();return;}
     this._loading=true;content.setAttribute("aria-busy","true");
-    if(!background)message.innerHTML=`<div class="loading">${esc(this.t(this._system?"sysLoading":this._auto?"autoLoading":"loading"))}</div>`;
+    if(!background)message.innerHTML=`<div class="loading">${esc(this._wd?this._wdLabel("loading"):this.t(this._system?"sysLoading":this._auto?"autoLoading":"loading"))}</div>`;
     try{
-      const data=await this._hass.callWS(this._system?{type:"ha_vantage_point/system_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,filter:this._sysFilter,...review}:this._auto?{type:"ha_vantage_point/automation_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,grouped:this._grouping==="grouped",idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
+      const data=await this._hass.callWS(this._wd?{type:"ha_vantage_point/cerberus_dashboard",view:this._tab,days:this._days,page:this._page}:this._system?{type:"ha_vantage_point/system_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,filter:this._sysFilter,...review}:this._auto?{type:"ha_vantage_point/automation_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,grouped:this._grouping==="grouped",idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
       if(token!==this._request||!this.isConnected)return;
       this._data=data;this._page=data.page??this._page;this._render(data);
       message.replaceChildren();
     }catch(error){
       if(token!==this._request||!this.isConnected)return;
       this._data=null;content.replaceChildren();this.shadowRoot.querySelector("#header-status").replaceChildren();this.shadowRoot.querySelector("#updated").replaceChildren();
-      message.innerHTML=`<div class="error card">${esc(this.t(error?.code==="unauthorized"?"access":this._system?"sysFailed":this._auto?"autoLoadError":"error"))}<button class="button" data-action="retry">${esc(this.t("retry"))}</button></div>`;
+      message.innerHTML=`<div class="error card">${esc(this._wd&&error?.code!=="unauthorized"?this._wdLabel("failedLoad"):this.t(error?.code==="unauthorized"?"access":this._system?"sysFailed":this._auto?"autoLoadError":"error"))}<button class="button" data-action="retry">${esc(this.t("retry"))}</button></div>`;
     }finally{if(token===this._request){this._loading=false;content.setAttribute("aria-busy","false");}}
   }
   _render(data){
@@ -782,7 +874,10 @@ class VantagePointPanel extends HTMLElement {
       const code=({quiet:"quiet_hours",accepted:"ready",persistent_only:"autoPersistent",no_target:"autoTarget",failed:"autoFailed",partial:"autoPartial"})[status]||status;
       this.shadowRoot.querySelector("#auto-delivery").innerHTML=this._pill(["failed","partial","no_target"].includes(status)?"delivery_error":code,this.t(code))+(data.ready_at&&status!=="disabled"?` <small>${esc(this.t("sysDelay"))} ${esc(this.date(data.ready_at,true))}</small>`:"");
     }
-    if(this._system)html=this._systemView(data);
+    if(this._wd){
+      this.shadowRoot.querySelector("#header-status").innerHTML=this._wdPill(s.health);
+      html=this._watchdog(data);
+    }else if(this._system)html=this._systemView(data);
     else if(this._auto)html=this._automation(data);
     else if(data.view==="overview")html=this._overview(data);
     else if(data.view==="events")html=`<section class="card table-card">${this._eventTable(data.items)}${this._pagination(data)}</section>`;
@@ -810,7 +905,7 @@ class VantagePointPanel extends HTMLElement {
     const rows=trend?.buckets||[];if(!rows.length||!rows.some(r=>r.failures||r.bans))return `<div class="empty chart-empty">${icon("chart-bar")}${esc(metric("emptyTrend"))}</div>`;
     const peak=Math.max(1,...rows.map(r=>Math.max(number(r.failures)||0,number(r.bans)||0)));
     const max=Math.ceil(peak/4)*4||4;
-    const label=(r)=>{const d=new Date(r.time_utc);return new Intl.DateTimeFormat(this._lang,trend.bucket_seconds===3600?{...this._clock(),hour:"2-digit",minute:"2-digit",timeZone:"UTC"}:{month:"short",day:"numeric",timeZone:"UTC"}).format(d);};
+    const label=(r)=>{const d=new Date(r.time_utc);return new Intl.DateTimeFormat(this._lang,trend.bucket_seconds===3600?{...this._clock(),hour:"2-digit",minute:"2-digit",timeZone:"UTC"}:{month:"short",day:"numeric",year:auto&&this._days===365?"numeric":undefined,timeZone:"UTC"}).format(d);};
     return `<div class="chart"><div class="y-axis">${[max,max*.75,max*.5,max*.25,0].map(n=>`<span>${esc(this.n(n))}</span>`).join("")}</div><div class="chart-main"><div class="plot">
       ${rows.map(r=>{const f=number(r.failures)||0,b=number(r.bans)||0;return `<div class="bar-group" title="${esc(label(r)+" · "+metric("failures")+": "+f+" · "+metric("bans")+": "+b)}"><div class="bar failures" style="height:${Math.max(0,Math.min(100,f/max*100))}%"></div><div class="bar bans" style="height:${Math.max(0,Math.min(100,b/max*100))}%"></div></div>`;}).join("")}
       </div><div class="x-axis">${[0,Math.floor((rows.length-1)/2),rows.length-1].map(i=>`<span>${esc(label(rows[i]))}</span>`).join("")}</div></div></div><details class="chart-details"><summary>${esc(this.t("chartData"))}</summary><div class="table-scroll"><table><thead><tr><th>${esc(this.t("date"))} (UTC)</th><th>${esc(metric("failures"))}</th><th>${esc(metric("bans"))}</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(this.date(r.time_utc,false,true))}</td><td>${esc(this.n(r.failures))}</td><td>${esc(this.n(r.bans))}</td></tr>`).join("")}</tbody></table></div></details>`;
@@ -858,7 +953,7 @@ class VantagePointPanel extends HTMLElement {
   async _openProfile(ip){
     if(!ip||!this._hass?.user?.is_admin)return;
     const dialog=this._dialog(),container=this.shadowRoot.querySelector("#profile-content"),token=++this._profileRequest;
-    this.shadowRoot.querySelector("#profile-title").textContent=ip;container.innerHTML=`<div class="empty">${esc(this.t(this._system?"sysLoading":this._auto?"autoLoading":"loading"))}</div>`;
+    this.shadowRoot.querySelector("#profile-title").textContent=ip;container.innerHTML=`<div class="empty">${esc(this._wd?this._wdLabel("loading"):this.t(this._system?"sysLoading":this._auto?"autoLoading":"loading"))}</div>`;
     if(!dialog.open)dialog.showModal();
     try{
       const d=await this._hass.callWS({type:COMMAND,view:"profile",days:this._days,ip});

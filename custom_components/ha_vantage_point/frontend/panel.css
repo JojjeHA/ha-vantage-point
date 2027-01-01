@@ -243,3 +243,28 @@ dd {margin:0;font-size:13px;font-weight:550;overflow-wrap:anywhere}
 .sys-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sys-actions select {min-height:34px;padding:4px 8px}
 .sys-actions .clear-history {color:var(--vp-red)}
+
+/* Cerberus */
+.wd-card {margin-bottom:16px}
+.wd-card progress {display:block;width:100%;height:7px;margin-top:5px;accent-color:var(--vp-accent)}
+.wd-card td {white-space:nowrap;font-variant-numeric:tabular-nums}
+.wd-card .footnote {padding:10px 16px}
+.wd-metric {text-align:left;color:inherit}
+.wd-metric small {font-size:14px;color:var(--vp-muted)}
+button.wd-metric:hover {border-color:var(--vp-accent)}
+.wd-state .pill.high {--pill-color:#b04c04}
+:host([data-dark]) .wd-state .pill.high {--pill-color:#ffa361}
+.wd-band {display:flex;gap:2px;margin:6px 16px 18px}
+.wd-block {flex:1;height:24px;border-radius:3px;background:var(--vp-border)}
+.wd-block.healthy {background:var(--vp-green)}
+.wd-block.degraded {background:var(--vp-yellow)}
+.wd-block.warning {background:#ed791f}
+.wd-block.critical {background:var(--vp-red)}
+@media(max-width:600px){
+  .modules {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wd-metric strong {font-size:21px}
+  .wd-metric .metric-icon {display:none}
+  .wd-metric {grid-template-columns:1fr}
+  .wd-band {gap:1px}
+  .x-axis {gap:3px;font-size:9px}
+}

@@ -631,7 +631,42 @@ def test_dashboard_admin_endpoint_and_panel(tmp_path):
             assert not conn.async_handle_exception.called
             return conn
 
-        from custom_components.ha_vantage_point.dashboard import websocket_system
+        from custom_components.ha_vantage_point.dashboard import (
+            websocket_cerberus,
+            websocket_system,
+        )
+
+        wd = {"type": DOMAIN + "/cerberus_dashboard", "id": 13}
+        with pytest.raises(Unauthorized):
+            websocket_cerberus(
+                hass,
+                SimpleNamespace(user=SimpleNamespace(is_admin=False)),
+                websocket_cerberus._ws_schema(wd),
+            )
+        for bad in [{"days": 365}, {"view": "raw"}, {"page": -1}]:
+            with pytest.raises(vol.Invalid):
+                websocket_cerberus._ws_schema({**wd, **bad})
+        for tab in (
+            "overview",
+            "modules",
+            "incidents",
+            "storage",
+            "timeline",
+            "diagnostics",
+        ):
+            done = asyncio.Event()
+            conn = Mock()
+            conn.user = SimpleNamespace(is_admin=True)
+            conn.send_result.side_effect = lambda *_: done.set()
+            conn.async_handle_exception.side_effect = lambda *_: done.set()
+            websocket_cerberus(
+                hass, conn, websocket_cerberus._ws_schema({**wd, "view": tab})
+            )
+            await asyncio.wait_for(done.wait(), 3)
+            assert not conn.async_handle_exception.called
+            result = conn.send_result.call_args.args[1]
+            assert result["view"] == tab and "SECRET" not in repr(result)
+            assert len(result["modules"]) == 4
 
         sysmsg = websocket_system._ws_schema(
             {"type": DOMAIN + "/system_dashboard", "id": 9}
