@@ -1291,3 +1291,134 @@ def test_overview_unique_automation_counts(tmp_path):
     assert empty["summary"]["unique_automations"] == dict(
         starts=0, errors=0, bursts=0, conflicts=0
     )
+
+
+@pytest.mark.parametrize(
+    "message,category",
+    [
+        ("HTTP status 429", "rateLimit"),
+        ("Authentication failed", "authentication"),
+        ("Service unavailable", "apiFailure"),
+        ("Connection refused", "connection"),
+        ("Read timed out", "timeout"),
+        ("Miscellaneous", "other"),
+    ],
+)
+def test_system_text_categories(message, category):
+    record = logging.LogRecord(
+        "homeassistant.components.demo.api", 40, "", 1, "PRIVATE %s", (message,), None
+    )
+    result = sysmon.log_event(record)
+    assert result[-1] == category
+    assert "PRIVATE" not in repr(result)
+
+
+def test_system_alert_window_and_cooldown(tmp_path):
+    opts = {
+        "sys_enabled": True,
+        "sys_count": 2,
+        "sys_window": 1,
+        "sys_delay": 5,
+        "sys_cooldown": 1,
+    }
+    now = 1800000000
+    store = sysmon.SystemHistory(tmp_path / "sys.db", opts, now)
+
+    def run(offset, kind="error", notify=True):
+        ts = now + offset
+        return store.sync(
+            [sysmon.event(ts, kind, "ha.demo", "timeout")] if kind else [],
+            {},
+            ts,
+            notify=notify,
+        )
+
+    assert not run(10, "critical")
+    assert not run(300)
+    assert not run(361)
+    assert not run(400, notify=False)
+    assert run(500, None) == ([], [], {"ha.demo": 2})
+    assert not run(501, "critical")
+    assert run(560, None) == ([], [], {"ha.demo": 1})
+    assert not run(620, None)
+    assert (
+        store.sync([], {}, now + 620, dict(view="overview", days=1))["summary"][
+            "critical"
+        ]
+        == 2
+    )
+
+
+def test_system_muting_outage_and_expiry(tmp_path):
+    now = 1800000000
+    opts = {"sys_enabled": True, "sys_delay": 0, "sys_cooldown": 1}
+    store = sysmon.SystemHistory(tmp_path / "sys.db", opts, now)
+    query = dict(view="integrations", days=1)
+    bad = {"demo": "setup_retry"}
+    good = {"demo": "loaded"}
+    store.sync([], bad, now, dict(query, operation="mute", duration=1, key="demo"))
+    assert not store.sync([], bad, now + 1, notify=True)
+    store = sysmon.SystemHistory(store.path, opts)
+    result = store.sync([], bad, now + 5, query)
+    assert result["items"][0]["seconds"] == 5 and result["items"][0]["muted"]
+    assert store.sync([], good, now + 6, query)["items"][0]["recoveries"] == 1
+    assert not store.sync([], good, now + 12, notify=True)
+    end = now + 86400
+    assert not store.sync(
+        [sysmon.event(end - 1, "critical", "ha.demo", "timeout")],
+        good,
+        end,
+        notify=True,
+    )
+    assert store.sync([], bad, end + 1, notify=True) == (
+        [("demo", "setup_retry")],
+        [],
+        {},
+    )
+    assert not store.sync([], bad, end + 65, notify=True)
+    assert store.sync([], good, end + 66, notify=True) == ([], ["demo"], {})
+    assert not store.sync([], good, end + 180, notify=True)
+    store.sync(
+        [], bad, end + 190, dict(query, operation="mute", duration=0, key="demo")
+    )
+    assert not store.sync([], bad, end + 200000, notify=True)
+    store.sync([], bad, end + 200001, dict(query, operation="restore", key="demo"))
+    assert store.sync([], bad, end + 200002, notify=True)[0] == [
+        ("demo", "setup_retry")
+    ]
+
+
+def test_system_individual_review(tmp_path):
+    now = 1800000000
+    store = sysmon.SystemHistory(
+        tmp_path / "sys.db", {"sys_enabled": True, "sys_count": 2}
+    )
+    rows = [sysmon.event(now, "error", "custom.demo", "other") for _ in range(2)]
+    q = dict(view="records", days=1, search="custom.demo:error:other")
+    key = rows[0][0]
+    assert (
+        store.sync(rows, {}, now, dict(q, operation="ack", key=key, filter="handled"))[
+            "total"
+        ]
+        == 1
+    )
+    assert not store.sync([], {}, now, notify=True)
+    assert (
+        store.sync([], {}, now, dict(q, operation="reopen", key=key, filter="open"))[
+            "total"
+        ]
+        == 2
+    )
+    data = store.sync([], {}, now, dict(q, operation="delete", key=key))
+    assert data["total"] == 1 and data["items"][0]["id"] == rows[1][0]
+    assert data["summary"]["error"] == 1
+
+
+def test_system_disable_and_transient_issue(tmp_path):
+    now = 1800000000
+    bad = {"demo": "reauth"}
+    store = sysmon.SystemHistory(tmp_path / "sys.db")
+    assert not store.sync([], bad, now, notify=True)
+    store = sysmon.SystemHistory(store.path, {"sys_enabled": True}, now)
+    assert not store.sync([], bad, now + 1, notify=True)
+    assert not store.sync([], {"demo": "loaded"}, now + 301, notify=True)

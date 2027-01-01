@@ -316,8 +316,16 @@ def test_security_alert_options():
                 "notification_sounds",
                 "automation_monitor",
                 "automation_alerts",
+                "system_alerts",
                 "risk_thresholds",
             }
+            sys_form = await flow.async_step_system_alerts()
+            config = sys_form["data_schema"]({})
+            assert not config["sys_enabled"]
+            config["sys_enabled"] = True
+            assert (await flow.async_step_system_alerts(config))["data"][
+                "sys_count"
+            ] == 5
             auto_form = await flow.async_step_automation_alerts()
             defaults = auto_form["data_schema"]({})
             assert not defaults["auto_notify_enabled"]
@@ -586,6 +594,14 @@ def test_dashboard_admin_endpoint_and_panel(tmp_path):
         websocket_system(hass, client, sysmsg)
         await asyncio.wait_for(completed.wait(), 3)
         overview = client.send_result.call_args.args[1]
+        invalid_delete = websocket_system._ws_schema(
+            dict(sysmsg, view="records", operation="delete", key="a" * 32)
+        )
+        completed.clear()
+        client.send_error.side_effect = lambda *_: completed.set()
+        websocket_system(hass, client, invalid_delete)
+        await asyncio.wait_for(completed.wait(), 3)
+        assert client.send_error.call_args.args[1] == "invalid_format"
         assert overview["summary"]["error"] >= 1 and "SECRET" not in repr(overview)
         conn = await query(view="overview")
         assert conn.send_result.call_args.args[1]["summary"]["failures"] == 1
@@ -1103,5 +1119,60 @@ def test_automation_delivery(tmp_path):
         assert "private" not in repr(phones).lower()
         assert phones[1]["data"] == {"push": {"sound": "Spell.caf"}}
         unsub()
+
+    asyncio.run(exercise())
+
+
+def test_system_delivery(tmp_path):
+    from datetime import time
+
+    from custom_components.ha_vantage_point.runtime import Runtime
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        hass.config_entries = Mock()
+        hass.config_entries.async_entries.return_value = []
+        hass.config_entries.flow.async_progress.return_value = []
+        notices, phones = [], []
+
+        async def receive(call):
+            phones.append(dict(call.data))
+
+        async def persistent(call):
+            notices.append(dict(call.data))
+
+        hass.services.async_register("notify", "group", receive)
+        hass.services.async_register("persistent_notification", "create", persistent)
+        runtime = await Runtime.async_create(
+            hass,
+            {
+                "sys_enabled": True,
+                "sys_delay": 0,
+                "sys_count": 1,
+                "alerts_language": "sv",
+                "alerts_notify_action": "notify.group",
+                "alerts_persistent": True,
+            },
+        )
+        runtime.sys_alerts.clock = lambda: time(23, 30)
+        assert await runtime.sys_alerts.send() == "quiet"
+        runtime.monitor.emit(
+            logging.LogRecord(
+                "homeassistant.components.demo", 40, "", 1, "PRIVATE 429", (), None
+            )
+        )
+        await runtime.async_persist()
+        assert not notices and not phones
+        runtime.sys_alerts.clock = lambda: time(12, 30)
+        await runtime.async_persist()
+        await runtime.sys_alerts.task
+        assert len(phones) == len(notices) == 1
+        assert "ha.demo" in phones[0]["message"] and "PRIVATE" not in repr(phones)
+        assert (
+            await runtime.async_test_notification("medium", system=True) == "accepted"
+        )
+        assert "Testnotis" in phones[-1]["message"]
+        await runtime.async_close()
+        await hass.async_block_till_done()
 
     asyncio.run(exercise())

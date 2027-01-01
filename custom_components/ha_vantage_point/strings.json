@@ -138,7 +138,8 @@
           "risk_thresholds": "Risk thresholds and trusted sources",
           "notification_sounds": "Notification sounds",
           "automation_monitor": "Automation Monitor",
-          "automation_alerts": "Automation notifications"
+          "automation_alerts": "Automation notifications",
+          "system_alerts": "System notifications"
         }
       },
       "security_alerts": {
@@ -231,6 +232,20 @@
           "auto_notify_idle30": "30 days of inactivity",
           "auto_notify_idle90": "90 days of inactivity",
           "auto_notify_minutes": "Minimum minutes between summaries"
+        }
+      },
+      "system_alerts": {
+        "title": "System notifications",
+        "description": "Uses Security alerts destinations, language, sounds and quiet hours. Notifications include source names. During the delay after startup or reload, errors are logged silently. Problems still present afterwards can trigger a notice. A critical log bypasses the count threshold only.",
+        "data": {
+          "sys_enabled": "Enable System Monitor notifications",
+          "sys_issues": "Integration issues and reauthentication",
+          "sys_recovery": "Notify when a reported integration loads again",
+          "sys_errors": "Repeated errors and critical logs",
+          "sys_count": "Errors per source",
+          "sys_window": "Rolling window (minutes)",
+          "sys_delay": "Startup delay (minutes)",
+          "sys_cooldown": "Minimum time between summaries (minutes)"
         }
       }
     },

@@ -3,9 +3,29 @@ const COMMAND = "ha_vantage_point/security_dashboard";
 const ASSETS = new URL(".", import.meta.url);
 const TABS = ["overview", "events", "sources", "alerts"];
 const AUTO_TABS=["activity","inventory","findings","inactivity","exceptions"];
-const SYSTEM_TABS=["overview","incidents","integrations","timeline"];
+const SYSTEM_TABS=["overview","incidents","records","integrations","timeline","sysMuted"];
 const TEXT = {
   en: {
+    sysNotice: "System notifications",
+    sysConfirm: "Send a System Monitor test to the saved destinations?",
+    sysOff: "Enable System notifications in Configure first.",
+    sysDelay: "Automatic notices paused until",
+    records: "Occurrences",
+    sysMuted: "Exceptions",
+    sysPause: "Mute notifications",
+    sysRestore: "Resume notifications",
+    sysDelete: "Delete occurrence",
+    sysPrompt: "Permanently remove this occurrence from System Monitor? Type DELETE to confirm.",
+    sysRecordHelp: "Review individual log entries. Deleting one updates the chart. The original HA log remains.",
+    sysMuteHelp: "Notification exceptions only. Logging and status checks continue.",
+    sysDuration: "Current issue duration",
+    sysRecovered: "Recoveries in period",
+    sysMuteLabel: "Mute for",
+    rateLimit: "API rate limit",
+    authentication: "Authentication or access",
+    apiFailure: "API or server error",
+    sysLiveHelp: "Current status per domain. Duration runs from first observation. Recovery counts follow the selected period.",
+
     sysTitle: "System Monitor",
     sysSub: "System errors and integration health",
     incidents: "Incidents",
@@ -158,6 +178,26 @@ const TEXT = {
     dataNote: "Recorded observations only. Gaps in monitoring may affect counts.", scoreNote: "Provider score, not a probability of intrusion.",
   },
   sv: {
+    sysNotice: "Systemnotiser",
+    sysConfirm: "Skicka en testnotis från System Monitor till sparade mottagare?",
+    sysOff: "Aktivera Systemnotiser under Konfigurera först.",
+    sysDelay: "Automatiska notiser pausade till",
+    records: "Förekomster",
+    sysMuted: "Undantag",
+    sysPause: "Tysta notiser",
+    sysRestore: "Återuppta notiser",
+    sysDelete: "Radera förekomst",
+    sysPrompt: "Radera denna förekomst permanent från System Monitor? Skriv RADERA för att bekräfta.",
+    sysRecordHelp: "Granska enskilda loggposter. Radering uppdaterar diagrammet. Originalloggen finns kvar i HA.",
+    sysMuteHelp: "Undantag för notiser. Loggning och statuskontroller fortsätter.",
+    sysDuration: "Pågående problem",
+    sysRecovered: "Återhämtningar under perioden",
+    sysMuteLabel: "Tysta i",
+    rateLimit: "API-begränsning",
+    authentication: "Inloggning eller behörighet",
+    apiFailure: "API- eller serverfel",
+    sysLiveHelp: "Aktuell status per domän. Tid räknas från första observationen. Återhämtningar gäller vald period.",
+
     sysTitle: "System Monitor",
     sysSub: "Systemfel och integrationsstatus",
     incidents: "Incidenter",
@@ -315,7 +355,7 @@ const esc = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"
 const number = v => typeof v === "number" && Number.isFinite(v) ? v : null;
 const safeClass = v => ["normal","low","medium","high","critical","active","inactive","ready","checking","disabled","unavailable","storage_error","auth_error","delivery_error","local_limit","provider_limit","quiet_hours","cooldown","dispatching","dispatched","partial","failed","reserved","fresh","stale","external","local","unknown","not_checked","not_eligible"].includes(v) ? v : "unknown";
 const icon = name => `<ha-icon icon="mdi:${esc(name)}" aria-hidden="true"></ha-icon>`;
-const tabIcon = {incidents:"alert-circle-outline",integrations:"puzzle-outline",timeline:"timeline-clock-outline",exceptions:"tune-variant",activity:"chart-bar",inventory:"robot-outline",findings:"alert-circle-outline",inactivity:"timer-outline",overview:"view-dashboard-outline",events:"format-list-bulleted",sources:"ip-network-outline",alerts:"bell-outline"};
+const tabIcon = {records:"format-list-bulleted",sysMuted:"bell-off-outline",incidents:"alert-circle-outline",integrations:"puzzle-outline",timeline:"timeline-clock-outline",exceptions:"tune-variant",activity:"chart-bar",inventory:"robot-outline",findings:"alert-circle-outline",inactivity:"timer-outline",overview:"view-dashboard-outline",events:"format-list-bulleted",sources:"ip-network-outline",alerts:"bell-outline"};
 
 class VantagePointPanel extends HTMLElement {
   constructor() {
@@ -397,7 +437,7 @@ class VantagePointPanel extends HTMLElement {
   _option(value,label,selected){return `<option value="${esc(value)}" ${value===selected?"selected":""}>${esc(label)}</option>`;}
   _sysFilters(){
     if(this._tab==="overview")return "";
-    const keys=this._tab==="incidents"?["all","newGroup","unknownGroup","known","repeatGroup","error","critical"]:
+    const keys=this._tab==="records"?["all","open","handled","error","critical"]:this._tab==="incidents"?["all","newGroup","unknownGroup","known","repeatGroup","error","critical"]:
       this._tab==="integrations"?["all","attention","reauth","setup_retry","setup_error","migration_error","failed_unload","loaded","pending"]:[];
     const label=esc(this.t("sysSearch"));
     return `<div class="filters"><label class="search">${icon("magnify")}<input id="search" type="search" maxlength="128" value="${esc(this._query)}" placeholder="${label}" aria-label="${label}"></label>
@@ -411,9 +451,20 @@ class VantagePointPanel extends HTMLElement {
     let headers=["sysSource","sysLevel","sysCategory","sysCount","first","last","review"];
     let cells=r=>[source(r),this._pill(r.kind==="critical"?"critical":"medium",this.t(r.kind==="critical"?"critical":"sysOne")),t(r.detail),this.n(r.count),date(r.first),date(r.last),
         overview?t(r.known?"known":r.fresh?"newGroup":"unknownGroup"):
-        `<button class="text-button" data-mark="${esc(r.key)}" data-known="${!r.known}">${t(r.known?"unmark":"markKnown")}</button>`];
-    if(d.view==="integrations"){
-      headers=["sysSource","sysState"];cells=r=>[source(r),state(r)];
+        `${r.count?`<button class="text-button" data-system="records" data-search="${esc(r.key)}">${t("records")}</button>`:""}<button class="text-button" data-mark="${esc(r.key)}" data-known="${!r.known}">${t(r.known?"unmark":"markKnown")}</button>`];
+    const operation=(op,key,label,extra="")=>`<button class="text-button ${extra}" data-operation="${op}" data-key="${esc(key)}">${t(label)}</button>`;
+    const duration=v=>v==null?"—":`${Math.floor(v/86400)} d ${Math.floor(v%86400/3600)} h ${Math.floor(v%3600/60)} min`;
+    if(d.view==="records"){
+      headers=["date","sysSource","sysLevel","sysCategory","review"];
+      cells=r=>[date(r.time),source(r),this._pill(r.kind==="critical"?"critical":"medium",this.t(r.kind==="critical"?"critical":"sysOne")),t(r.detail),
+        `<div class="sys-actions">${r.handled?this._pill("active",this.t("handled")):""}${operation(r.handled?"reopen":"ack",r.id,r.handled?"reopen":"ack")}${operation("delete",r.id,"sysDelete","clear-history")}</div>`];
+    }else if(d.view==="sysMuted"){
+      headers=["sysSource","expiresRule","review"];
+      cells=r=>[source(r),r.expires?date(r.expires):t("forever"),operation("restore",r.source,"sysRestore")];
+    }else if(d.view==="integrations"){
+      headers=["sysSource","sysState","sysDuration","sysRecovered","sysNotice"];
+      cells=r=>[source(r),state(r),`<span title="${date(r.since)}">${duration(r.seconds)}</span>`,this.n(r.recoveries),r.muted?
+        operation("restore",r.source,"sysRestore"):`<div class="sys-actions"><select aria-label="${t("sysMuteLabel")} ${esc(r.source)}">${[1,7,30,0].map(v=>this._option(String(v),this.t(v?"period"+v:"forever"),"1")).join("")}</select>${operation("mute",r.source,"sysPause")}</div>`];
     }else if(d.view==="timeline"){
       headers=["date","sysOrigin","event"];cells=r=>[date(r.time),source(r),state(r)];
     }
@@ -425,7 +476,7 @@ class VantagePointPanel extends HTMLElement {
     const summary=`<div class="metrics">${metrics.map(([k,label,i])=>`<button class="card metric auto-metric" data-system="${k==="attention"?"integrations":"incidents"}" data-filter="${k==="groups"?"all":k}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(label)}</span><strong>${this.n(s[k])}</strong></button>`).join("")}</div>`;
     const chart=overview?`<section class="card chart-card"><div class="section-heading"><div><h2>${t("sysTrend")}</h2><p>${t("utcBuckets")}</p></div><div class="legend"><span><i class="swatch failures"></i>${t("sysError")}</span><span><i class="swatch bans"></i>${t("critical")}</span></div></div>${this._chart(d.trend)}</section>`:"";
     return (d.dropped||!d.live?`<div class="error card">${t("monitorWarning")} · ${t("sysDropped")} ${this.n(d.dropped)}</div>`:"")+banner+(overview?summary+chart:"")+
-      `<section class="card table-card"><div class="section-heading"><div><h2>${t(overview?"sysTop":d.view)}</h2><p>${t(d.view==="integrations"?"sysLive":d.view==="timeline"?"sysTimeline":"sysHint")}</p></div>
+      `<section class="card table-card"><div class="section-heading"><div><h2>${t(overview?"sysTop":d.view)}</h2><p>${t(({integrations:"sysLiveHelp",records:"sysRecordHelp",timeline:"sysTimeline",sysMuted:"sysMuteHelp"})[d.view]||"sysHint")}</p></div>
       ${overview?`<button class="text-button" data-system="incidents">${t("incidents")} ${icon("chevron-right")}</button>`:""}</div>${table}${overview?"":this._pagination(d)}</section>`;
   }
   _autoFilters(){
@@ -515,7 +566,7 @@ class VantagePointPanel extends HTMLElement {
     if(this._dialog()?.open)this._closeProfile();
     const t=k=>this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     this.shadowRoot.innerHTML=`
-      <link rel="stylesheet" href="${esc(new URL("panel.css?v=system1",ASSETS).href)}">
+      <link rel="stylesheet" href="${esc(new URL("panel.css?v=system3",ASSETS).href)}">
       <div class="shell">
         <header class="topbar"><div class="brand"><ha-menu-button></ha-menu-button><img class="brand-icon" src="${esc(new URL("icon.png",ASSETS).href)}" alt="">
           <div><div class="brand-name">HA Vantage Point</div><div class="brand-sub">${esc(t("module"))}</div></div></div>
@@ -524,7 +575,7 @@ class VantagePointPanel extends HTMLElement {
         <main class="main">
           <nav class="modules" aria-label="${esc(t("modules"))}">${[["security","module","shield-outline"],["auto","autoTitle","robot-outline"],["system","sysTitle","server-outline"]].map(([key,title,i])=>`<button data-module="${key}" aria-pressed="${key===(this._system?"system":this._auto?"auto":"security")}">${icon(i)}${esc(this.t(title))}</button>`).join("")}</nav>
           <div class="heading"><div><h1>${esc(t("module"))}</h1><p>${esc(t("subtitle"))}</p></div>
-            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days" ${["integrations","inactivity","exceptions"].includes(this._tab)?"hidden":""}>${[1,7,30,90].map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
+            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days" ${["sysMuted","inactivity","exceptions"].includes(this._tab)?"hidden":""}>${[1,7,30,90].map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
           <nav class="tabs" aria-label="${esc(t("module"))}">${(this._system?SYSTEM_TABS:this._auto?AUTO_TABS:TABS).map(k=>`<button data-tab="${k}" class="tab ${k===this._tab?"selected":""}" aria-pressed="${k===this._tab}">${icon(tabIcon[k])}<span>${esc(t(k))}</span></button>`).join("")}</nav>
           <div id="filters"></div><div id="message" aria-live="polite"></div><div id="content" aria-busy="false"></div>
         </main>
@@ -544,24 +595,24 @@ class VantagePointPanel extends HTMLElement {
     }else if(tab==="alerts"){
       html=`<div class="filters"><label><span>${esc(t("severity"))}</span><select id="severity">${["all","medium","high","critical"].map(k=>this._option(k,t(k),this._severity)).join("")}</select></label></div>`;
     }
-    if(tab==="alerts"||tab==="activity"){
-      html+=`<section class="card test-controls">${this._auto?`<strong>${esc(t("autoNotice"))}</strong><span id="auto-delivery"></span>`:""}<label>${esc(t(this._auto?"autoLevel":"testLevel"))}
-        <select id="test-level">${(this._auto?["medium","high"]:["medium","high","critical"]).map(k=>this._option(k,t(k),"medium")).join("")}</select></label>
+    if(tab==="alerts"||tab==="activity"||(this._system&&tab==="overview")){
+      html+=`<section class="card test-controls">${(this._auto||this._system)?`<strong>${esc(t(this._system?"sysNotice":"autoNotice"))}</strong><span id="auto-delivery"></span>`:""}<label>${esc(t(this._auto||this._system?"autoLevel":"testLevel"))}
+        <select id="test-level">${(this._auto||this._system?["medium","high"]:["medium","high","critical"]).map(k=>this._option(k,t(k),"medium")).join("")}</select></label>
         <button type="button" class="button" data-action="send-test">${icon("bell-outline")}${esc(t("testButton"))}</button>
         <span id="test-result" class="muted" role="status" aria-live="polite"></span></section>`;
     }
     this.shadowRoot.querySelector("#filters").innerHTML=html;
   }
   async _testNotification(button){
-    if (!this._hass?.user?.is_admin || button.disabled || !["alerts","activity"].includes(this._tab)) return;
+    if (!this._hass?.user?.is_admin || button.disabled || (!(this._system&&this._tab==="overview")&&!["alerts","activity"].includes(this._tab))) return;
     const severity = this.shadowRoot.querySelector("#test-level").value;
-    if (!window.confirm(this.t(this._auto?"autoNoticeConfirm":"testConfirm"))) return;
+    if (!window.confirm(this.t(this._system?"sysConfirm":this._auto?"autoNoticeConfirm":"testConfirm"))) return;
     const output = this.shadowRoot.querySelector("#test-result");
     button.disabled = true;
     output.textContent = this.t("test_pending");
     try {
-      const response = await this._hass.callWS({type:"ha_vantage_point/test_notification",severity,...(this._auto?{automation:true}:{})});
-      const key = this._auto&&response.result==="disabled"?"autoNoticeOff":"test_" + response.result;
+      const response = await this._hass.callWS({type:"ha_vantage_point/test_notification",severity,...(this._system?{system:true}:this._auto?{automation:true}:{})});
+      const key = this._system&&response.result==="disabled"?"sysOff":this._auto&&response.result==="disabled"?"autoNoticeOff":"test_" + response.result;
       output.textContent = this.t(Object.hasOwn(TEXT.en,key) ? key : "test_failed");
     } catch {
       output.textContent = this.t("test_failed");
@@ -654,7 +705,17 @@ class VantagePointPanel extends HTMLElement {
       this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._review="open";this._scope=this._kind=this._severity="all";
       this._build();this._load();return;
     }
-    if(this._system&&button.dataset.system)return this._selectTab(button.dataset.system,null,button.dataset.filter);
+    if(this._system&&button.dataset.operation){
+      const {operation,key}=button.dataset, change={operation,key};
+      if(operation==="delete"){
+        if(window.prompt(this.t("sysPrompt")+"\n"+button.closest("tr").innerText)!==this.t("deleteWord"))return;
+        change.confirm=key;
+      }
+      if(operation==="mute")change.duration=Number(button.parentNode.querySelector("select").value);
+      button.disabled=true;
+      return this._load(false,change);
+    }
+    if(this._system&&button.dataset.system)return this._selectTab(button.dataset.system,null,button.dataset.filter,button.dataset.search);
     if(this._system&&button.dataset.mark){
       button.disabled=true;
       return this._load(false,{mark:button.dataset.mark,known:button.dataset.known==="true"});
@@ -671,9 +732,9 @@ class VantagePointPanel extends HTMLElement {
     else if(action==="all-sources")this._selectTab("sources");
     else if(action==="all-events")this._selectTab("events");
   }
-  _selectTab(tab,finding,filter="all"){if(this._tab===tab)return;this._sysFilter=filter;
+  _selectTab(tab,finding,filter="all",search=""){if(this._tab===tab)return;this._sysFilter=filter;
     this._review="open";this._finding=["error","burst","conflict"].includes(finding)?finding:"all";
-    if(this._auto||this._system){this.shadowRoot.querySelector("#days").hidden=["integrations","inactivity","exceptions"].includes(tab);this._order="starts";}clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query="";this._scope="all";this._kind="all";this._severity="all";
+    if(this._auto||this._system){this.shadowRoot.querySelector("#days").hidden=["sysMuted","inactivity","exceptions"].includes(tab);this._order="starts";}clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query=search;this._scope="all";this._kind="all";this._severity="all";
     for(const b of this.shadowRoot.querySelectorAll("[data-tab]")){b.classList.toggle("selected",b.dataset.tab===tab);b.setAttribute("aria-pressed",String(b.dataset.tab===tab));}
     this._filters();this._data=null;this._content().replaceChildren();this._load();
   }
@@ -711,10 +772,10 @@ class VantagePointPanel extends HTMLElement {
     this.shadowRoot.querySelector("#header-status").innerHTML=this._pill((this._auto?!data.dropped:s.logging_ok&&s.history_ok)?"active":"inactive");
     this.shadowRoot.querySelector("#updated").textContent=`${this.t("updated")} ${this.date(data.generated_at,true)}`;
     let html="";
-    if(this._auto&&data.view==="activity"){
+    if((this._auto&&data.view==="activity")||(this._system&&data.view==="overview")){
       const status=data.notification_status||"disabled";
       const code=({quiet:"quiet_hours",accepted:"ready",persistent_only:"autoPersistent",no_target:"autoTarget",failed:"autoFailed",partial:"autoPartial"})[status]||status;
-      this.shadowRoot.querySelector("#auto-delivery").innerHTML=this._pill(["failed","partial","no_target"].includes(status)?"delivery_error":code,this.t(code));
+      this.shadowRoot.querySelector("#auto-delivery").innerHTML=this._pill(["failed","partial","no_target"].includes(status)?"delivery_error":code,this.t(code))+(data.ready_at&&status!=="disabled"?` <small>${esc(this.t("sysDelay"))} ${esc(this.date(data.ready_at,true))}</small>`:"");
     }
     if(this._system)html=this._systemView(data);
     else if(this._auto)html=this._automation(data);

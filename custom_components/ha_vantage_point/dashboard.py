@@ -14,7 +14,7 @@ from .checkpoint_charlie import normalized_address
 from .const import DOMAIN
 from .dashboard_data import KINDS, MAX_PAGE, SCOPES, SEVERITIES, SORTS, VIEWS
 from .notification_sounds import LEVELS
-from .system_monitor import ISSUES
+from .system_monitor import DOMAIN_RE, ISSUES
 from .system_monitor import VIEWS as SYS_VIEWS
 
 PANEL_PATH = "ha-vantage-point"
@@ -74,6 +74,7 @@ async def websocket_dashboard(hass, connection, msg):
         vol.Required("type"): f"{DOMAIN}/test_notification",
         vol.Required("severity"): vol.In(LEVELS),
         vol.Optional("automation"): bool,
+        vol.Optional("system"): bool,
     }
 )
 @websocket_api.require_admin
@@ -84,7 +85,12 @@ async def websocket_test_notification(hass, connection, msg):
     if runtime is None:
         connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
         return
-    if msg.get("automation"):
+    if msg.get("system"):
+        if msg.get("automation") or msg["severity"] == "critical":
+            connection.send_error(msg["id"], "invalid_level", "Invalid system test")
+            return
+        result = await runtime.async_test_notification(msg["severity"], system=True)
+    elif msg.get("automation"):
         if msg["severity"] == "critical":
             connection.send_error(
                 msg["id"], "invalid_level", "No critical automation tests"
@@ -217,6 +223,8 @@ async def websocket_rule(hass, connection, msg):
         vol.Optional("filter", default="all"): vol.In(
             (
                 "all",
+                "open",
+                "handled",
                 "unknownGroup",
                 "known",
                 "newGroup",
@@ -231,6 +239,12 @@ async def websocket_rule(hass, connection, msg):
         ),
         vol.Optional("mark"): vol.All(str, vol.Length(min=1, max=110)),
         vol.Optional("known"): bool,
+        vol.Optional("operation"): vol.In(
+            ("ack", "reopen", "delete", "mute", "restore")
+        ),
+        vol.Optional("key"): vol.All(str, vol.Length(min=1, max=63)),
+        vol.Optional("duration"): vol.In((0, 1, 7, 30)),
+        vol.Optional("confirm"): str,
     }
 )
 @websocket_api.require_admin
@@ -240,6 +254,24 @@ async def websocket_system(hass, connection, msg):
     if runtime is None:
         connection.send_error(msg["id"], "not_loaded", "Not loaded")
         return
+    if op := msg.get("operation"):
+        key = msg.get("key", "")
+        if op in ("mute", "restore"):
+            valid = (
+                msg["view"] in ("integrations", "sysMuted")
+                and DOMAIN_RE.fullmatch(key)
+                and (op != "mute" or "duration" in msg)
+            )
+        else:
+            valid = (
+                msg["view"] == "records"
+                and len(key) == 32
+                and all(c in "0123456789abcdef" for c in key)
+                and (op != "delete" or msg.get("confirm") == key)
+            )
+        if not valid or "mark" in msg:
+            connection.send_error(msg["id"], "invalid_format", "Invalid operation")
+            return
     if ("mark" in msg) != ("known" in msg) or (
         "mark" in msg and msg["view"] != "incidents"
     ):
@@ -288,7 +320,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=system2",
+                "module_url": f"{ASSET_PATH}/panel.js?v=system3",
                 "embed_iframe": False,
                 "trust_external": False,
             }

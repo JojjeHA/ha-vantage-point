@@ -27,6 +27,7 @@ from .monitor import Monitor
 from .notification_sounds import SoundSettings
 from .security_alerts import AlertSettings, AlertWorker
 from .security_history import DB_NAME, SecurityHistory
+from .system_alerts import SystemAlerts
 from .system_monitor import DB_NAME as SYSTEM_DB
 from .system_monitor import SystemHistory, event, sample
 from .watchdog import hooks_ready
@@ -40,7 +41,9 @@ class Runtime:
         self.store = store
         self.monitor = Monitor(saved)
         self.automations = AutomationMonitor(hass, self.monitor, options)
-        self.system = SystemHistory(hass.config.path(".storage", SYSTEM_DB))
+        self.system = SystemHistory(
+            hass.config.path(".storage", SYSTEM_DB), options, time()
+        )
         self.system_failed = False
         self.saved = self.monitor.snapshot()
         self.history = SecurityHistory(hass.config.path(".storage", DB_NAME))
@@ -63,6 +66,9 @@ class Runtime:
         settings = AlertSettings.from_options(options)
         self.delivery = AlertDelivery(
             hass, settings, SoundSettings.from_options(options)
+        )
+        self.sys_alerts = SystemAlerts(
+            options, self.delivery, lambda: dt_util.now().time()
         )
         self.test_busy = False
         self.next_test = 0
@@ -113,14 +119,21 @@ class Runtime:
         self.history_failed = False
         return True
 
-    async def _flush_system(self, query=None):
+    async def _flush_system(self, query=None, periodic=False):
         batch = self.monitor.system_batch()
         try:
             states = (
                 sample(self.hass.config_entries) if self.hass.config_entries else None
             )
             result = await self.hass.async_add_executor_job(
-                self.system.sync, batch, states, time(), query
+                self.system.sync,
+                batch,
+                states,
+                time(),
+                query,
+                periodic
+                and not self.sys_alerts.blocked()
+                and (self.sys_alerts.task is None or self.sys_alerts.task.done()),
             )
         except asyncio.CancelledError:
             self.monitor.system_batch(batch)
@@ -134,7 +147,15 @@ class Runtime:
                 raise HomeAssistantError("System history unavailable") from err
             return None
         self.system_failed = False
+        if result is not None and query is None:
+            self.sys_alerts.task = self.hass.async_create_background_task(
+                self.sys_alerts.dispatch(result), "System Monitor alerts"
+            )
+            return None
         if result is not None:
+            result["notification_status"] = (
+                self.sys_alerts.blocked() or self.sys_alerts.status
+            )
             result["dropped"] = self.monitor.system_dropped
             result["status"] = {
                 "logging_ok": self.monitor in logging.getLogger().handlers,
@@ -148,10 +169,10 @@ class Runtime:
                 raise HomeAssistantError("Not loaded")
             return await self._flush_system(query)
 
-    async def _persist(self):
+    async def _persist(self, periodic=False):
         history_ok = await self._flush_history()
         await self.automations.flush(close=not self.active)
-        await self._flush_system()
+        await self._flush_system(periodic=periodic)
         data = self.monitor.snapshot()
         if data != self.saved:
             await self.store.async_save(data)
@@ -175,7 +196,7 @@ class Runtime:
     async def async_persist(self, _event=None, *, schedule_lookup=True):
         async with self.lock:
             if self.active:
-                history_ok = await self._persist()
+                history_ok = await self._persist(periodic=schedule_lookup)
                 if schedule_lookup:
                     self.auto_alerts.schedule()
                 if history_ok:
@@ -212,7 +233,7 @@ class Runtime:
             return result
 
     async def async_test_notification(
-        self, severity, *, preview=None, automation=False
+        self, severity, *, preview=None, automation=False, system=False
     ):
         if not self.active:
             return "unavailable"
@@ -222,6 +243,8 @@ class Runtime:
         self.test_busy = True
         self.next_test = now + 5
         try:
+            if system:
+                return await self.sys_alerts.send(severity=severity)
             if automation:
                 return await self.auto_alerts.send(severity=severity)
             if preview is not None:
@@ -265,7 +288,12 @@ class Runtime:
             self.automations.stop()
             self.intelligence.stop()
             self.alerts.stop()
-            for task in (self.intel_task, self.alert_task, self.auto_alerts.task):
+            for task in (
+                self.intel_task,
+                self.alert_task,
+                self.auto_alerts.task,
+                self.sys_alerts.task,
+            ):
                 if task is not None:
                     try:
                         await asyncio.shield(task)

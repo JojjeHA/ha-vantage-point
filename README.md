@@ -12,7 +12,7 @@ HA Vantage Point helps you investigate failed sign-ins, automation errors and ov
 | --- | --- |
 | [Checkpoint Charlie](docs/CHECKPOINT_CHARLIE.md) | Review failed authentication, observed bans and optional IP reputation checks. |
 | [Automation Monitor](docs/AUTOMATION_MONITOR.md) | Investigate execution errors, frequent starts, conflicting commands and inactivity. |
-| [System Monitor](docs/SYSTEM_MONITOR.md) | Review grouped errors, reauthentication requests and integration state changes. |
+| [System Monitor](docs/SYSTEM_MONITOR.md) | Review system errors and integration health, with optional issue and recovery notifications. |
 | [Watchdog](docs/WATCHDOG.md) | Check whether the integration can receive HTTP warnings. |
 
 The administrator panel includes Checkpoint Charlie, Automation Monitor and System Monitor. All four modules contribute to 20 sensors on one device.
