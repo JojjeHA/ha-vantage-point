@@ -360,8 +360,21 @@ def test_security_alert_options():
                 "automation_monitor",
                 "automation_alerts",
                 "system_alerts",
+                "storage",
                 "risk_thresholds",
             }
+            storage_form = await flow.async_step_storage()
+            fields = storage_form["data_schema"]({})
+            assert (
+                fields["minimum_history_days"] == 14
+                and fields["automation_rows"] == 100000
+            )
+            fields["automation_rows"] = 500000
+            saved = (await flow.async_step_storage(fields))["data"]
+            assert (
+                saved["automation_rows"] == 500000
+                and saved["abuseipdb_api_key"] == "existing-secret"
+            )
             sys_form = await flow.async_step_system_alerts()
             config = sys_form["data_schema"]({})
             assert not config["sys_enabled"]

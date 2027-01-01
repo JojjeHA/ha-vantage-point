@@ -36,7 +36,7 @@ The panel and its websocket commands are restricted to administrators; static as
 
 Use **Settings → Devices & services → HA Vantage Point → Configure → Automation Monitor** to change the burst threshold, conflict window or exclusions. Exclusions affect future detail collection and the current inventory. Prior findings and historical totals remain until pruned. Dashboard lists display 25 rows per page.
 
-Local data is separate from security history in `.storage/ha_vantage_point_automations.db`. Up to 100,000 observations or 90 days are retained, whichever comes first. Coverage counters and last-start summaries persist separately for tracked entities. Entity IDs, timestamps, finding types, command direction and intervals can reveal household activity. No raw action payloads are stored. Protect backups. Data is buffered until a periodic flush, panel read or orderly shutdown. A crash or queue overflow can lose recent data. Removing the integration removes this database.
+Local data is separate from security history in `.storage/ha_vantage_point_automations.db`. By default, the database holds up to 100,000 starts and 50,000 findings independently for up to 90 days. Daily counts with entity IDs persist for 365 UTC days. See [storage settings](WATCHDOG.md#storage-reports). Coverage counters and last-start summaries persist separately for tracked entities. Entity IDs, timestamps, finding types, command direction and intervals can reveal household activity. No raw action payloads are stored. Protect backups. Data is buffered until a periodic flush, panel read or orderly shutdown. A crash or queue overflow can lose recent data. Removing the integration removes this database.
 
 **First check:** run an existing harmless automation once. Refresh **Automation Monitor → Automations**, search for its name and check the start count and timestamp. Reload the integration and confirm the count persists. Avoid manually running locks, doors, alarms or heating just to generate statistics.
 
@@ -50,7 +50,7 @@ An automation start does not prove its actions succeeded. The watchdog checks lo
 
 ## Checkpoint Charlie – security history
 
-History begins when the integration starts monitoring. Rejected authentication requests and observed IP bans are stored in a separate SQLite database in Home Assistant's configuration directory (`.storage/ha_vantage_point_security.db`). Normal restarts and reloads retain the history. Up to 90 days and 50,000 records are retained, whichever limit is reached first. Cleanup and the rolling statistics run at startup, every minute and on orderly reload/shutdown. A busy or unavailable disk can delay or prevent writes; a bounded queue of 2,048 events is kept in memory, and a crash can lose buffered records.
+History begins when the integration starts monitoring. Rejected authentication requests and observed IP bans are stored in a separate SQLite database in Home Assistant's configuration directory (`.storage/ha_vantage_point_security.db`). Normal restarts and reloads retain the history. By default, up to 90 days and 50,000 records are retained, whichever limit is reached first. Cleanup and the rolling statistics run at startup, every minute and on orderly reload/shutdown. A busy or unavailable disk can delay or prevent writes; a bounded queue of 2,048 events is kept in memory, and a crash can lose buffered records.
 
 Additional sensors:
 

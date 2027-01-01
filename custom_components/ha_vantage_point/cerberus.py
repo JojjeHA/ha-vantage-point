@@ -13,7 +13,7 @@ from time import time
 
 from .automation_data import DB_NAME as AUTO_DB
 from .automation_data import LIMIT as AUTO_LIMIT
-from .pruning import record_pruning
+from .pruning import record_pruning, storage
 from .security_history import DB_NAME as SECURITY_DB
 from .security_history import MAX_EVENTS
 from .system_monitor import DB_NAME as SYSTEM_DB
@@ -179,36 +179,85 @@ def signals(runtime, beats, now):
     )
 
 
-def inspect_store(db, table, limit, now):
+def assessment(estimate, evidence, days, minimum):
+    """Return a descriptive forecast and independent operational severity."""
+    if estimate is None:
+        return "unknown", 0
+    if evidence < 7:
+        return "learning", 0
+    if estimate < 7:
+        return "warning", 2
+    if estimate < min(days, minimum):
+        return "degraded", 1
+    return ("info" if estimate < days else "ok"), 0
+
+
+def inspect_store(db, table, limit, now, days, module, tracker, minimum):
+    where = "1"
+    if module == "automation":
+        where = "kind='start'"
+    if module == "findings":
+        where = "kind!='start'"
     count, first, last = db.execute(
-        f"SELECT count(*),min(ts),max(ts) FROM {table}"
+        f"SELECT count(*),min(ts),max(ts) FROM {table} WHERE {where}"
     ).fetchone()
-    age, cap = db.execute("SELECT age,cap FROM cerberus_pruning").fetchone()
+    pruning = "finding_pruning" if module == "findings" else "cerberus_pruning"
+    age, cap = db.execute(f"SELECT age,cap FROM {pruning}").fetchone()
     recent = db.execute(
-        f"SELECT count(*) FROM {table} WHERE ts BETWEEN ? AND ?", (now - 7 * DAY, now)
+        f"SELECT count(*) FROM {table} WHERE {where} AND ts BETWEEN ? AND ?",
+        (now - 7 * DAY, now),
     ).fetchone()[0]
-    # Do not extrapolate a newly installed database from a few minutes of traffic.
-    span = min(7, (now - first) / DAY) if first is not None else 0
-    rate = recent / span if span >= 1 and recent else None
+    observed = max(0, (now - first) / DAY) if first is not None else None
+    if first is None:
+        tracker.execute("DELETE FROM evidence WHERE module=?", (module,))
+        evidence = 0
+    else:
+        tracker.execute(
+            """INSERT INTO evidence VALUES(?,?) ON CONFLICT(module) DO UPDATE SET
+            since=min(since,excluded.since)""",
+            (module, first),
+        )
+        since = tracker.execute(
+            "SELECT since FROM evidence WHERE module=?", (module,)
+        ).fetchone()[0]
+        evidence = max(0, (now - since) / DAY)
+    span = min(7, observed or 0)
+    # Once the cap is binding, the retained range can be shorter than a day.
+    full = count >= limit and cap > 0 and recent == count
+    rate = (
+        recent / span
+        if recent and span and (span >= 1 or (full and evidence >= 7))
+        else None
+    )
+    estimate = (
+        min(days, limit / rate)
+        if rate
+        else (0 if full and evidence >= 7 and not span else None)
+    )
+    status, level = assessment(estimate, evidence, days, minimum)
     return dict(
         records=count,
         limit=limit,
+        retention_days=days,
+        minimum_days=min(days, minimum),
         oldest=stamp(first),
         newest=stamp(last),
-        observed_days=round(max(0, (now - first) / DAY), 2)
-        if first is not None
-        else None,
+        observed_days=round(observed, 2) if observed is not None else None,
+        evidence_days=round(evidence, 2),
+        forecast=status,
+        capacity_level=LEVELS[level],
         per_day=round(rate, 1) if rate else None,
-        estimated_days=round(min(90, limit / rate), 1) if rate else None,
-        suggested_capacity=math.ceil(rate * 90) if rate else None,
+        estimated_days=round(estimate, 1) if estimate is not None else None,
+        suggested_capacity=math.ceil(rate * days) if rate else None,
         removed_age=age,
         removed_capacity=cap,
-        overdue=first is not None and first < now - 90 * DAY - 180,
+        overdue=first is not None and first < now - days * DAY - 180,
     )
 
 
 class History:
-    def __init__(self, folder):
+    def __init__(self, folder, options=None):
+        self.options = options or {}
         self.folder = Path(folder)
         self.path = self.folder / DB_NAME
         self.last_scan = None
@@ -222,6 +271,23 @@ class History:
             Path(str(self.path) + suffix).unlink(missing_ok=True)
 
     def scan(self, db, now):
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS evidence(module TEXT PRIMARY KEY,since REAL)"
+        )
+
+        def inspect(reader, module, table, default):
+            days, rows = storage(self.options, module, default)
+            return inspect_store(
+                reader,
+                table,
+                rows,
+                now,
+                days,
+                module,
+                db,
+                int(self.options.get("minimum_history_days", 14)),
+            )
+
         report = {}
         sizes = {}
         for name, (filename, table, limit) in DATABASES.items():
@@ -229,7 +295,7 @@ class History:
             try:
                 sizes[name] = path.stat().st_size
                 if name == "cerberus":
-                    report[name] = inspect_store(db, table, limit, now)
+                    report[name] = inspect(db, name, table, limit)
                     sizes[name] = (
                         db.execute("PRAGMA page_count").fetchone()[0]
                         * db.execute("PRAGMA page_size").fetchone()[0]
@@ -240,7 +306,14 @@ class History:
                             path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25
                         )
                     ) as reader:
-                        report[name] = inspect_store(reader, table, limit, now)
+                        report[name] = inspect(reader, name, table, limit)
+                        if name == "automation":
+                            report[name]["findings"] = inspect(
+                                reader, "findings", table, None
+                            )
+                            report[name]["daily_rows"] = reader.execute(
+                                "SELECT count(*) FROM daily"
+                            ).fetchone()[0]
                 report[name]["bytes"] = sizes[name]
             except (OSError, sqlite3.Error, ValueError, OverflowError, TypeError):
                 report[name] = {"unavailable": True}
@@ -260,11 +333,13 @@ class History:
             last = db.execute(
                 "SELECT ts,flags,kind FROM samples ORDER BY ts DESC LIMIT 1"
             ).fetchone()
+            days, limit = storage(self.options, "cerberus")
             expired = db.execute(
-                "DELETE FROM samples WHERE ts<?", (now - 90 * DAY,)
+                "DELETE FROM samples WHERE ts<?", (now - days * DAY,)
             ).rowcount
             capped = db.execute(
-                "DELETE FROM samples WHERE ts IN (SELECT ts FROM samples ORDER BY ts DESC LIMIT -1 OFFSET 139999)"
+                "DELETE FROM samples WHERE ts IN (SELECT ts FROM samples ORDER BY ts DESC LIMIT -1 OFFSET ?)",
+                (limit - 1,),
             ).rowcount
             record_pruning(db, expired, capped)
             if (
@@ -277,17 +352,18 @@ class History:
             for name, report in self.report.items():
                 if report.get("unavailable"):
                     flags[name + ".read"] = 2
-                elif report["overdue"]:
-                    flags[name + ".retention"] = 2
-                elif (
-                    report["estimated_days"] is not None
-                    and report["estimated_days"] < 90
-                ) or (
-                    report["records"] >= report["limit"]
-                    and report["removed_capacity"]
-                    and report["observed_days"] < 89.9
-                ):
-                    flags[name + ".capacity"] = 1
+                    continue
+                for suffix, item in [
+                    ("", report),
+                    (".findings", report.get("findings")),
+                ]:
+                    if not item:
+                        continue
+                    if item["overdue"]:
+                        flags[name + suffix + ".retention"] = 2
+                    level = LEVELS.index(item["capacity_level"])
+                    if level:
+                        flags[name + suffix + ".capacity"] = level
             free = shutil.disk_usage(self.folder).free
             if free < 1024**3:
                 flags["cerberus.disk"] = 3 if free < 256 * 1024**2 else 2
@@ -370,9 +446,9 @@ class History:
 class Cerberus:
     """Independent observer. No acquisition of the normal persistence lock."""
 
-    def __init__(self, runtime):
+    def __init__(self, runtime, options=None):
         self.runtime = runtime
-        self.history = History(runtime.hass.config.path(".storage"))
+        self.history = History(runtime.hass.config.path(".storage"), options)
         self.lock = asyncio.Lock()
         self.beats = dict.fromkeys(MODULES, time())
         self.success = set()

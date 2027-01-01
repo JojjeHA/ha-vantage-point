@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Configure detail retention by age and row count. Cerberus separates capacity estimates from incidents and waits seven days before raising forecast alerts.
+- Keep automation findings independently of starts. Retain 365 UTC days of daily totals and backfill them from available history on upgrade.
+
 - Add Cerberus Core with independent health checks, bounded local history, retention estimates and 14 new sensors. See [Watchdog](docs/WATCHDOG.md).
 
 - Add System Monitor notification thresholds, startup delay, temporary and permanent mutes, recovery notices, issue duration, recovery counts, log classification hints and individual occurrence review.

@@ -8,7 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from .pruning import record_pruning
+from . import automation_totals as totals
+from .pruning import storage
 
 DB_NAME = "ha_vantage_point_automations.db"
 DAY = 86400
@@ -162,7 +163,8 @@ class Activity:
 
 
 class AutomationHistory:
-    def __init__(self, path):
+    def __init__(self, path, options=None):
+        self.options = options
         self.path = Path(path)
         self.previous = None
         self.previous_enabled = set()
@@ -204,6 +206,7 @@ class AutomationHistory:
                 BEGIN DELETE FROM notices WHERE id=OLD.id; END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS cancel_notice AFTER INSERT ON acknowledged
                 BEGIN DELETE FROM notices WHERE id=NEW.id; END""")
+            totals.prepare(db)
             if self.notice_kinds:
                 db.executemany(
                     "INSERT OR IGNORE INTO notices VALUES(?,?,?,?)",
@@ -225,18 +228,7 @@ class AutomationHistory:
             else:
                 db.execute("DELETE FROM notices")
             db.executemany("INSERT OR IGNORE INTO activity VALUES(?,?,?,?,?,?,?)", rows)
-            age = db.execute("DELETE FROM activity WHERE ts<?", (now - 90 * DAY,))
-            cutoff = db.execute(
-                "SELECT ts FROM activity ORDER BY ts DESC LIMIT 1 OFFSET ?", (LIMIT,)
-            ).fetchone()
-            cap = 0
-            if cutoff:
-                cap = db.execute(
-                    "DELETE FROM activity WHERE rowid IN (SELECT rowid FROM activity ORDER BY ts DESC, rowid DESC LIMIT -1 OFFSET ?)",
-                    (LIMIT,),
-                ).rowcount
-                db.execute("INSERT OR REPLACE INTO limits VALUES(1,?)", cutoff)
-            record_pruning(db, age.rowcount, cap)
+            totals.prune(db, self.options, now, LIMIT)
             last = {r[2]: r[1] for r in rows if r[3] == "start"}
             old = {
                 key: secs
@@ -357,6 +349,7 @@ class AutomationHistory:
         """Called only under the monitor lock after a successful flush."""
         with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
             if action == "clear" and ID.fullmatch(key):
+                db.execute("DELETE FROM daily WHERE entity=? OR peer=?", (key, key))
                 count = db.execute(
                     "DELETE FROM activity WHERE entity=? OR other=?", (key, key)
                 ).rowcount
@@ -364,6 +357,7 @@ class AutomationHistory:
                 db.execute("DELETE FROM coverage WHERE entity=?", (key,))
                 return count
             if action == "delete":
+                totals.forget_finding(db, key)
                 # Existing delete triggers also drop acknowledgements and unsent notices.
                 return db.execute(
                     "DELETE FROM activity WHERE id=? AND kind IN ('error','burst','conflict')",
@@ -386,9 +380,9 @@ class AutomationHistory:
         view = query["view"]
         term = query.get("search", "").strip().casefold()
         kind = query.get("kind", "all")
-        if view not in VIEWS or days not in (1, 7, 30, 90) or kind not in TYPES:
+        if view not in VIEWS or days not in (1, 7, 30, 90, 365) or kind not in TYPES:
             raise ValueError("Invalid automation view")
-        start = now - days * DAY
+        start = (int(now // DAY) - 364) * DAY if days == 365 else now - days * DAY
         step = 3600 if days == 1 else 86400 if days <= 30 else 7 * DAY
         origin = int(start // step) * step
         buckets = [
@@ -407,23 +401,25 @@ class AutomationHistory:
                     value=value, expires=utc(end) if end else None
                 )
             coverage = {r["entity"]: r for r in db.execute("SELECT * FROM coverage")}
-            counts = {
-                r["entity"]: r
-                for r in db.execute(
-                    """SELECT entity,sum(kind='start') starts,sum(kind='error') errors,
-                sum(kind='burst') bursts,sum(kind='conflict') conflicts FROM activity WHERE ts BETWEEN ? AND ? GROUP BY entity""",
-                    (start, now),
-                )
-            }
-            for r in db.execute(
-                """SELECT CAST((ts-?)/? AS INTEGER) bucket,sum(kind='start') starts,sum(kind='error') errors
-              FROM activity WHERE ts BETWEEN ? AND ? GROUP BY bucket""",
-                (origin, step, start, now),
-            ):
-                buckets[r["bucket"]].update(starts=r["starts"], errors=r["errors"])
+            counts, peers = totals.statistics(
+                db, start, now, origin, step, buckets, days == 365
+            )
             trimmed = db.execute(
                 "SELECT trimmed FROM limits WHERE trimmed>=?", (start,)
             ).fetchone()
+            if view == "findings":
+                trimmed = (
+                    days > storage(self.options, "findings")[0]
+                    or db.execute(
+                        "SELECT trimmed FROM limits WHERE id=2 AND trimmed>=?", (start,)
+                    ).fetchone()
+                )
+            elif days == 365:
+                trimmed = False
+            elif days > min(
+                storage(self.options, k)[0] for k in ("automation", "findings")
+            ):
+                trimmed = True
             items = []
             for key, (name, state) in inventory.items():
                 c = coverage.get(key)
@@ -455,15 +451,7 @@ class AutomationHistory:
                     for k in ("starts", "errors", "bursts")
                 }
                 participants = {key for key, r in counts.items() if r["conflicts"]}
-                if participants:
-                    participants.update(
-                        r[0]
-                        for r in db.execute(
-                            """SELECT DISTINCT other FROM activity
-                            WHERE kind='conflict' AND ts BETWEEN ? AND ? AND other IS NOT NULL""",
-                            (start, now),
-                        )
-                    )
+                participants.update(peers)
                 summary["unique_automations"] = {
                     **unique,
                     "conflicts": len(participants),

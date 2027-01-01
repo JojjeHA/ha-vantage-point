@@ -8,3 +8,29 @@ def record_pruning(db, age, cap):
     )
     if age or cap:
         db.execute("UPDATE cerberus_pruning SET age=age+?,cap=cap+?", (age, cap))
+
+
+CAPS = {
+    "security": 50000,
+    "automation": 100000,
+    "findings": 50000,
+    "system": 50000,
+    "cerberus": 140000,
+}
+FIELDS = {"minimum_history_days": (14, 7, 90)}
+for module, default in CAPS.items():
+    FIELDS[f"{module}_days"] = (90, 7, 90)
+    FIELDS[f"{module}_rows"] = (default, 10000, 500000)
+
+
+def storage(options, module, fallback=None):
+    """Return configured days and row limit, including pre-upgrade defaults."""
+    opts = options or {}
+    return (
+        int(opts.get(module + "_days", 90)),
+        int(
+            opts.get(
+                module + "_rows", fallback if fallback is not None else CAPS[module]
+            )
+        ),
+    )

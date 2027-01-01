@@ -119,7 +119,7 @@ const TEXT = {
     "on": "Enabled",
     "off": "Disabled",
     "excluded": "Excluded",
-    "autoGap": "History is incomplete.",
+    "autoGap": "Some details may be missing. Daily totals can outlast details.",
     "idleHelp": "Counts enabled observation time since the last start or reset. This view is independent of the chart range.",
     "findingHelp": "Open hides acknowledged findings and checks currently ignored. Select All for history. Conflicting commands appear in time order.",
     "inventoryHelp": "Current automations, sorted by selected period. Last start includes earlier retained observations.",
@@ -142,7 +142,7 @@ const TEXT = {
     overview: "Overview", events: "Events", sources: "IP sources", alerts: "Alerts",
     module: "Checkpoint Charlie", subtitle: "Security monitoring", refresh: "Refresh",
     settings: "Integration settings", updated: "Updated", period: "Time range",
-    d1: "Last 24 hours", d7: "Last 7 days", d30: "Last 30 days", d90: "Last 90 days",
+    d1: "Last 24 hours", d7: "Last 7 days", d30: "Last 30 days", d90: "Last 90 days", d365: "365 UTC days",
     risk: "Current risk level", current: "Latest assessment", noIndicators: "No active risk indicators in the latest assessment.",
     monitorWarning: "Monitoring gaps or dropped records detected. The assessment may be incomplete.", chartData: "View exact values", riskNote: "Observed indicators, not a confirmed intrusion.", riskUnknown: "Risk assessment unavailable",
     failures: "Authentication failures", external: "Unique external IPs", bans: "Observed IP bans", probes: "Suspected probes",
@@ -291,7 +291,7 @@ const TEXT = {
     "on": "Aktiverad",
     "off": "Avstängd",
     "excluded": "Undantagna",
-    "autoGap": "Historiken är ofullständig.",
+    "autoGap": "Vissa detaljer kan saknas. Dagssummor kan finnas kvar längre.",
     "idleHelp": "Räknar aktiverad observationstid sedan senaste start eller nollställning, oberoende av diagrammets tidsperiod.",
     "findingHelp": "Öppna döljer kvitterade avvikelser och kontroller som ignoreras just nu. Välj Alla för historik. Motstridiga kommandon visas i tidsordning.",
     "inventoryHelp": "Nuvarande automationer sorterade för vald period. Senaste start kan ligga före perioden.",
@@ -314,7 +314,7 @@ const TEXT = {
     overview: "Översikt", events: "Händelser", sources: "IP-källor", alerts: "Notifieringar",
     module: "Checkpoint Charlie", subtitle: "Säkerhetsövervakning", refresh: "Uppdatera",
     settings: "Integrationsinställningar", updated: "Uppdaterad", period: "Tidsperiod",
-    d1: "Senaste 24 timmarna", d7: "Senaste 7 dagarna", d30: "Senaste 30 dagarna", d90: "Senaste 90 dagarna",
+    d1: "Senaste 24 timmarna", d7: "Senaste 7 dagarna", d30: "Senaste 30 dagarna", d90: "Senaste 90 dagarna", d365: "365 UTC-dagar",
     risk: "Aktuell risknivå", current: "Senaste bedömning", noIndicators: "Inga aktiva riskindikatorer vid senaste bedömningen.",
     monitorWarning: "Övervakningsavbrott eller tappade poster har upptäckts. Bedömningen kan vara ofullständig.", chartData: "Visa exakta värden", riskNote: "Observerade indikatorer, inte bekräftat intrång.", riskUnknown: "Riskbedömning saknas",
     failures: "Autentiseringsfel", external: "Unika externa IP-adresser", bans: "Observerade IP-blockeringar", probes: "Misstänkta sonderingar",
@@ -578,7 +578,7 @@ class VantagePointPanel extends HTMLElement {
         <main class="main">
           <nav class="modules" aria-label="${esc(t("modules"))}">${[["security","module","shield-outline"],["auto","autoTitle","robot-outline"],["system","sysTitle","server-outline"]].map(([key,title,i])=>`<button data-module="${key}" aria-pressed="${key===(this._system?"system":this._auto?"auto":"security")}">${icon(i)}${esc(this.t(title))}</button>`).join("")}</nav>
           <div class="heading"><div><h1>${esc(t("module"))}</h1><p>${esc(t("subtitle"))}</p></div>
-            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days" ${["sysMuted","inactivity","exceptions"].includes(this._tab)?"hidden":""}>${[1,7,30,90].map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
+            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days" ${["sysMuted","inactivity","exceptions"].includes(this._tab)?"hidden":""}>${(this._auto?[1,7,30,90,365]:[1,7,30,90]).map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
           <nav class="tabs" aria-label="${esc(t("module"))}">${(this._system?SYSTEM_TABS:this._auto?AUTO_TABS:TABS).map(k=>`<button data-tab="${k}" class="tab ${k===this._tab?"selected":""}" aria-pressed="${k===this._tab}">${icon(tabIcon[k])}<span>${esc(t(k))}</span></button>`).join("")}</nav>
           <div id="filters"></div><div id="message" aria-live="polite"></div><div id="content" aria-busy="false"></div>
         </main>
@@ -707,7 +707,7 @@ class VantagePointPanel extends HTMLElement {
       if(this._auto===mode&&this._system===system)return;
       this._system=system;this._sysFilter="all";
       clearTimeout(this._debounce);this._request++;this._data=null;this._auto=mode;
-      this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._review="open";this._scope=this._kind=this._severity="all";
+      if(!mode&&this._days===365)this._days=90;this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._review="open";this._scope=this._kind=this._severity="all";
       this._build();this._load();return;
     }
     if(this._system&&button.dataset.operation){

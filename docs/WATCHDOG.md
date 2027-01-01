@@ -24,7 +24,7 @@ Cerberus has a separate one-minute schedule. It does not need new security event
 | Logging and listeners | A missing root handler, unavailable HTTP warnings or missing automation subscriptions can indicate lost coverage. Registrations alone cannot prove end-to-end delivery. |
 | Queues | After two consecutive busy samples, thresholds are 50%, 75% and 90%. New losses raise a critical flag immediately at the next sample. |
 | Storage | Failed writes are critical. Failed reads, overdue pruning and free space below 1 GiB raise warnings. Below 256 MiB is critical. |
-| Retention | A forecast below 90 days degrades health. This is a capacity advisory and can occur during normal operation. |
+| Retention | After seven days of evidence, projected history below the configured minimum degrades health. Below seven days it raises a warning. |
 | Optional services | Existing provider status and background task failures are checked locally. Configured notification destinations are checked while alerts are enabled. A successful Home Assistant call cannot confirm phone delivery. |
 
 If a flag appears after startup, check again after two cycles. Investigate persistent flags in **Settings → System → Logs**. Do not remove the integration to troubleshoot, as removal deletes its local history.
@@ -33,9 +33,35 @@ If a flag appears after startup, check again after two cycles. Investigate persi
 
 Every 15 minutes Cerberus checks the main SQLite files for security, automation, system and its own history. It retries an unavailable report on the next cycle. Size excludes temporary journals, backups and Recorder. MB and GB use decimal units. Growth is a signed change in file size and may remain unknown until a comparison sample is available after 24 hours or seven days.
 
-Reports include counts, row limits, earliest and latest retained timestamps, age of the oldest record in days, estimated records per day, expected retained days and suggested capacity for 90 days. Forecasts use up to seven days of retained events after at least one day of history. Empty or sparse data, manual deletions and downtime limit accuracy. Pruning counters include automatic age and row-cap removals since this update. No storage limit is changed automatically.
+Reports include counts, row limits, earliest and latest retained timestamps, age of the oldest record in days, estimated records per day, expected retained days and suggested capacity for the selected duration. Forecasts use up to seven days of retained events after at least one day of history. Empty or sparse data, manual deletions and downtime limit accuracy. Pruning counters include automatic age and row-cap removals since this update. No storage limit is changed automatically.
 
-Cerberus retains up to 90 days or 140,000 samples. It cannot run during a complete Home Assistant outage. After monitoring resumes it can estimate missing time from the previous sample. An outage, clock change or delayed scheduler can produce similar gaps. See [Privacy](PRIVACY.md).
+### Storage & retention
+
+Open **Settings → Devices & services → HA Vantage Point → Configure → Storage & retention**. Back up before lowering limits. Each detail store deletes its oldest records when either limit is reached. Raising a limit cannot restore deleted records. These options leave Recorder unchanged.
+
+| Store | Default days | Default rows |
+| --- | ---: | ---: |
+| Checkpoint Charlie | 90 | 50,000 |
+| Automation starts | 90 | 100,000 |
+| Automation findings | 90 | 50,000 |
+| System Monitor | 90 | 50,000 |
+| Cerberus | 90 | 140,000 |
+
+Each store accepts 7–90 days and 10,000–500,000 rows. The minimum desired history defaults to 14 days and is capped at each store's selected duration. At 4,005 starts per day, 100,000 rows cover about 25 days. A 500,000-row cap gives room for 90 days at that rate. [Automation daily totals](AUTOMATION_MONITOR.md#daily-totals-and-detail) follow their own fixed 365-day policy.
+
+Inspect **Cerberus total database size → databases**. The automation entry describes starts, with findings under its own nested key. The file size includes both and the daily totals. Older automation pruning counters include both event types until upgrade. Empty stores report an unknown forecast. Cerberus tracks elapsed time since the earliest observed record across restarts and pruning. A scan of an empty store resets that clock. This is elapsed history, not a guarantee of continuous coverage.
+
+| Forecast | Effect on health |
+| --- | --- |
+| Unknown or learning during the first seven days | No incident |
+| Meets selected duration | Healthy |
+| At least the minimum but below the selected duration | Informational only |
+| At least seven days but below the minimum | Degraded |
+| Below seven days after learning | Warning |
+
+Write failures and data loss still raise critical incidents immediately on detection. To reproduce the synthetic test, run `python tests/benchmark_storage.py` from the repository root. It uses 241 automation IDs in a temporary directory, verifies five chart periods and checks that removing 400,000 starts preserves the finding and annual counts.
+
+By default, Cerberus retains up to 90 days or 140,000 samples. It cannot run during a complete Home Assistant outage. After monitoring resumes it can estimate missing time from the previous sample. An outage, clock change or delayed scheduler can produce similar gaps. See [Privacy](PRIVACY.md).
 
 ## Existing logging diagnostic
 
