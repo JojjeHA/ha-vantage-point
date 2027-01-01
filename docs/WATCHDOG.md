@@ -1,8 +1,25 @@
-# Watchdog · Cerberus Core
+# Watchdog · Cerberus
 
 [← HA Vantage Point](../README.md)
 
-Cerberus starts automatically with HA Vantage Point. Open **Settings → Devices & services → HA Vantage Point → Devices** and select the device. Look for **Cerberus health** and expand **Diagnostic**. The first stage provides sensors. The dedicated dashboard, Watchdog alerts, manual diagnostics and automatic recovery are planned separately.
+Cerberus starts automatically with HA Vantage Point. Open **Settings → Devices & services → HA Vantage Point → Devices** and select the device. Look for **Cerberus health** and expand **Diagnostic**. The device sensors and panel share the same monitoring data.
+
+## Administrator dashboard
+
+Open **HA Vantage Point → Cerberus**. The panel refreshes every minute while visible. Use the refresh button to request the latest available results. Opening a view never initiates a write, recovery action or notification.
+
+| Tab | What to look for |
+| --- | --- |
+| Overview | Check overall health, healthy modules, active incidents, estimated monitoring uptime and total database size. Select a metric to open its related view. |
+| Modules | Compare each module’s last successful processing time with its health, active checks and reported history write failures. |
+| Incidents | Compare current checks with recorded episodes. Consecutive samples of the same check form one episode even if severity changes. Each row shows peak severity, first and last observations within the period and the first subsequent check without the flag. |
+| Storage | Compare starts and findings independently. The file sizes below include both in the automation database. Use the horizontal scroll area for additional columns on narrow screens. |
+| Timeline | Read peak severity from left to right. Grey indicates missing samples. The newest intervals appear first in the table. The 24-hour view uses UTC hours and longer views use UTC dates. |
+| Diagnostics | Review queue depth, reported write failures, dropped records, gaps, cleared checks, failed notification channels and IP Intelligence status. |
+
+**Incidents** and **Timeline** support 24 hours, 7, 30 and 90 days. The selected period and retained samples limit what is visible. The first and last intervals may be partial. A check can begin before the selected period. A gap can hide state changes. A missing recovery record alone does not establish that a problem is still active. Use the live list for current status. Historical capacity incidents from older versions may remain after the health policy changes.
+
+The dashboard is read-only. Notification settings for the other modules remain unchanged. Cerberus alerts, incident actions, self-tests and recovery are separate future work.
 
 ## Check the result
 

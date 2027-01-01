@@ -7,6 +7,7 @@ from homeassistant.components import frontend, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.exceptions import HomeAssistantError
 
+from . import cerberus_dashboard
 from .automation_data import ID
 from .automation_data import TYPES as AUTO_TYPES
 from .automation_data import VIEWS as AUTO_VIEWS
@@ -285,6 +286,26 @@ async def websocket_system(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cerberus_dashboard",
+        vol.Optional("view", default="overview"): vol.In(cerberus_dashboard.VIEWS),
+        vol.Optional("days", default=7): vol.In((1, 7, 30, 90)),
+        vol.Optional("page", default=0): vol.All(int, vol.Range(min=0, max=1000000)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_cerberus(hass, connection, msg):
+    runtime = hass.data.get(DOMAIN)
+    if runtime is None:
+        connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
+        return
+    connection.send_result(
+        msg["id"], await cerberus_dashboard.dashboard(hass, runtime.cerberus, msg)
+    )
+
+
 async def async_setup_dashboard(hass):
     """Expose only bundled static frontend assets; no data is served statically."""
     root = Path(__file__).parent
@@ -303,6 +324,7 @@ async def async_setup_dashboard(hass):
     )
     websocket_api.async_register_command(hass, websocket_dashboard)
     websocket_api.async_register_command(hass, websocket_system)
+    websocket_api.async_register_command(hass, websocket_cerberus)
     websocket_api.async_register_command(hass, websocket_automations)
     websocket_api.async_register_command(hass, websocket_review)
     websocket_api.async_register_command(hass, websocket_rule)
@@ -320,7 +342,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=storage1",
+                "module_url": f"{ASSET_PATH}/panel.js?v=cerberus1",
                 "embed_iframe": False,
                 "trust_external": False,
             }

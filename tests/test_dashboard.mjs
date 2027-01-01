@@ -272,3 +272,43 @@ assert.match(statsHtml,/Mute notifications/);
 console.log("System occurrence review, counters and exceptions passed.");
 
 assert.equal(builds,1,"Module changes must preserve the stylesheet");
+ui._lang="en";
+click({dataset:{module:"wd"}});
+assert.equal(ui._wd,true);
+const wd={status:{health:"healthy",healthy:4},last_check:event.time_utc,generated_at:event.time_utc,modules:{security:"healthy"},beats:{},checks:{"security.<script>":"warning"},items:[],step:86400,queues:{},databases:{automation:{daily_rows:136,findings:{limit:50000}}}};
+for(const [tab,phrase] of Object.entries({overview:"Healthy modules",modules:"History writes",incidents:"Recorded incidents",storage:"Automation findings",timeline:"Peak severity",diagnostics:"IP Intelligence"})){
+  click({dataset:{tab}});
+  assert.equal(ui._tab,tab);
+  const html=ui._watchdog({...wd,view:tab});
+  assert.ok(html.includes(phrase));
+  assert.doesNotMatch(html,/<script>|undefined/);
+}
+ui._lang="sv";
+assert.match(ui._watchdog({...wd,view:"storage"}),/Databasfiler/);
+click({dataset:{module:"auto"}});
+assert.equal(ui._wd,false);
+ui._days=365;
+const annual=ui._chart({bucket_seconds:604800,buckets:["2026","2027"].map(y=>({time_utc:y+"-01-01T00:00:00Z",starts:5,errors:0}))},true);
+assert.match(annual,/2026/);
+assert.match(annual,/2027/);
+assert.equal(builds,1);
+ui._lang="en";
+click({dataset:{module:"wd"}});
+for(const tab of ["modules","incidents","storage","timeline","diagnostics","overview"]){
+  click({dataset:{tab}});
+  assert.equal(root.querySelector("#days").hidden,["overview","modules","storage","diagnostics"].includes(tab));
+  const items=tab==="timeline"?[{time:"2026-01-01T00:00:00Z",peak:"warning",samples:3,gaps:1,dropped:2,failed:1,starts:0}]:
+    [{check:"system.logging",first:event.time_utc,last:event.time_utc,peak:"critical",cleared:null}];
+  ui._render({...wd,view:tab,items,writers:{automation:false},total:1});
+  const html=root.querySelector("#content").innerHTML;
+  assert.doesNotMatch(html,/<script>|NaN|undefined/);
+  if(tab==="incidents")assert.match(html,/No recorded recovery/);
+  if(tab==="modules")assert.match(html,/Write failure/);
+  if(tab==="timeline")assert.match(html,/wd-block warning/);
+  if(tab==="storage")assert.match(html,/Database files/);
+}
+assert.match(ui._watchdog({...wd,view:"timeline",history_unavailable:true}),/History unavailable/);
+click({dataset:{module:"security"}});
+assert.equal(ui._wd,false);
+assert.equal(builds,1);
+console.log("Cerberus navigation, six views, unavailable history and annual chart years passed.");

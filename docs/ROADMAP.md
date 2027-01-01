@@ -1,6 +1,6 @@
 # Development roadmap
 
-The four modules share a local runtime. Checkpoint Charlie, Automation Monitor and System Monitor have administrator dashboards. Cerberus Core provides Watchdog sensors.
+The four modules share a local runtime. All four modules have administrator dashboards.
 
 ## Checkpoint Charlie
 
@@ -22,4 +22,4 @@ Implemented: error groups, first observations, known labels, config entry state 
 
 ## Watchdog and shared UI
 
-Implemented: local heartbeat, storage, retention estimates, queue checks, notification destination checks, passive IP Intelligence status and estimated coverage. The administrator sidebar panel is implemented for Checkpoint Charlie, Automation Monitor and System Monitor. Planned: Cerberus dashboard and incident review, alerts, exceptions, bounded recovery, self-tests and diagnostic export. Independent outage detection requires an external monitor.
+Implemented: local heartbeat, storage, retention estimates, queue checks, notification destination checks, passive IP Intelligence status and estimated coverage. The Cerberus dashboard includes current and historical incidents. Planned: incident review actions, alerts, exceptions, bounded recovery, self-tests and diagnostic export. Independent outage detection requires an external monitor.

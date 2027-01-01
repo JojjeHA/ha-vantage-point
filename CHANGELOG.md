@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add six read-only administrator views for [Cerberus](docs/WATCHDOG.md). Show years on the Automation Monitor annual chart, tooltips and exact values.
+
 - Configure detail retention by age and row count. Cerberus separates capacity estimates from incidents and waits seven days before raising forecast alerts.
 - Keep automation findings independently of starts. Retain 365 UTC days of daily totals and backfill them from available history on upgrade.
 
