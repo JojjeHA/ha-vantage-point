@@ -656,7 +656,7 @@ class VantagePointPanel extends HTMLElement {
     const t=k=>this._wd?this._wdLabel(k):this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     // Keep the loaded stylesheet attached while rebuilding module content.
     if(!this._built){
-      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=cerberus1",ASSETS).href)}"><div id="panel-view"></div>`;
+      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=stablepanel1",ASSETS).href)}"><div id="panel-view"></div>`;
     }
     this.shadowRoot.querySelector("#panel-view").innerHTML=`
       <div class="shell">

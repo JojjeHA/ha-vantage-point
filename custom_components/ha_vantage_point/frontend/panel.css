@@ -1,5 +1,5 @@
 :host {
-  display:block; min-height:100%; color:var(--primary-text-color,#202b32);
+  display:block; min-width:0; min-height:0; height:100vh; height:100dvh; max-height:100%; color:var(--primary-text-color,#202b32);
   --vp-bg:var(--primary-background-color,#f3f6f7); --vp-card:var(--card-background-color,#fff);
   --vp-border:var(--divider-color,#dce5e7); --vp-muted:var(--secondary-text-color,#61717a);
   --vp-accent:#087e79; --vp-accent-soft:#e3f4f1; --vp-green:#157f56; --vp-yellow:#9b6500;
@@ -20,7 +20,14 @@ button:disabled {opacity:.45;cursor:not-allowed}
 button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible {outline:2px solid var(--vp-accent);outline-offset:3px}
 a {color:var(--vp-accent);text-decoration:none}
 ha-icon {--mdc-icon-size:20px;display:inline-flex;flex-shrink:0;vertical-align:middle}
-.shell {min-height:100vh;background:var(--vp-bg)}
+/* Keep the scrollport mounted and its width constant across module and tab loads. */
+#panel-view {
+  height:100%; overflow-y:scroll; background:var(--vp-bg);
+}
+@supports (scrollbar-gutter:stable) {
+  #panel-view {overflow-y:auto;scrollbar-gutter:stable}
+}
+.shell {min-height:100%;background:var(--vp-bg)}
 .topbar {height:64px;background:var(--vp-card);border-bottom:1px solid var(--vp-border);display:flex;align-items:center;justify-content:space-between;padding:0 24px;gap:12px}
 .brand {display:flex;align-items:center;gap:11px;min-width:0}
 .brand-icon {width:39px;height:39px;object-fit:contain;border-radius:11px}

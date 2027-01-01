@@ -342,7 +342,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=cerberus1",
+                "module_url": f"{ASSET_PATH}/panel.js?v=stablepanel1",
                 "embed_iframe": False,
                 "trust_external": False,
             }
