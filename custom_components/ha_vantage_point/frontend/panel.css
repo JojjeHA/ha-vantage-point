@@ -240,3 +240,6 @@ dd {margin:0;font-size:13px;font-weight:550;overflow-wrap:anywhere}
   .auto-banner {flex-wrap:wrap}
   .auto-metric .metric-label {overflow-wrap:anywhere}
 }
+.sys-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sys-actions select {min-height:34px;padding:4px 8px}
+.sys-actions .clear-history {color:var(--vp-red)}

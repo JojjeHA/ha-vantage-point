@@ -138,7 +138,8 @@
           "risk_thresholds": "Riskgränser och betrodda källor",
           "notification_sounds": "Notifieringsljud",
           "automation_monitor": "Automation Monitor",
-          "automation_alerts": "Automationsnotiser"
+          "automation_alerts": "Automationsnotiser",
+          "system_alerts": "Systemnotiser"
         }
       },
       "security_alerts": {
@@ -231,6 +232,20 @@
           "auto_notify_idle30": "30 dagars inaktivitet",
           "auto_notify_idle90": "90 dagars inaktivitet",
           "auto_notify_minutes": "Minsta tid mellan sammanfattningar (minuter)"
+        }
+      },
+      "system_alerts": {
+        "title": "Systemnotiser",
+        "description": "Använder mottagare, språk, ljud och tysta timmar från Säkerhetsnotiser. Källnamn ingår. Fel loggas tyst under fördröjningen efter start eller omladdning. Kvarstående problem kan sedan ge en notis. Ett kritiskt loggfel går förbi enbart antalsgränsen.",
+        "data": {
+          "sys_enabled": "Aktivera systemnotiser",
+          "sys_issues": "Integrationsproblem och ny inloggning",
+          "sys_recovery": "Meddela när en rapporterad integration laddas igen",
+          "sys_errors": "Upprepade fel och kritiska loggposter",
+          "sys_count": "Antal fel per källa",
+          "sys_window": "Rullande tidsfönster (minuter)",
+          "sys_delay": "Uppstartsfördröjning (minuter)",
+          "sys_cooldown": "Minsta tid mellan sammanfattningar (minuter)"
         }
       }
     },

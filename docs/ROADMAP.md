@@ -18,7 +18,7 @@ Planned: trace-based outcomes and durations, skipped runs, expected schedules, r
 
 ## System Monitor
 
-Implemented: error groups, first observations, known labels, config entry state sampling, reauthentication, observed recovery and a Core session and version timeline. Future work includes optional notifications and finer error classification.
+Implemented: error groups, first observations, known labels, config entry state sampling, reauthentication, observed recovery and a Core session and version timeline. The dashboard also supports per-occurrence review and deletion, observed issue durations, recovery counts, opt-in notifications, per-domain mutes and text-based classification hints.
 
 ## Watchdog and shared UI
 

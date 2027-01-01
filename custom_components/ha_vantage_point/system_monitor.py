@@ -8,11 +8,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from . import system_alerts as alerts
+
 DB_NAME = "ha_vantage_point_system.sqlite"
 LIMIT = 50000
 ISSUES = ("reauth", "setup_error", "migration_error", "failed_unload", "setup_retry")
 DOMAIN_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")
-VIEWS = ("overview", "incidents", "integrations", "timeline")
+VIEWS = ("overview", "incidents", "integrations", "timeline", "records", "sysMuted")
 
 
 def iso(ts):
@@ -46,6 +48,34 @@ def log_event(record):
             category = "osError"
         elif isinstance(exc, (TypeError, ValueError, KeyError)):
             category = "invalidData"
+    if category == "other" and type(record.msg) is str:
+        # Only examine bounded template text and primitive interpolation arguments.
+        text = record.msg[:1024].lower()
+        if type(record.args) is tuple:
+            text += (
+                " "
+                + " ".join(
+                    str(x)[:128]
+                    for x in record.args[:4]
+                    if type(x) is str or (type(x) is int and 100 <= x <= 599)
+                ).lower()
+            )
+        for label, pattern in (
+            ("rateLimit", r"\b429\b|too many requests|rate.limit|quota exceeded"),
+            (
+                "authentication",
+                r"\b(?:401|403)\b|forbidden|unauthori[sz]ed|authentication failed|invalid (?:token|credentials)|reauth|expired token",
+            ),
+            ("timeout", r"timeout|timed out|time out"),
+            (
+                "connection",
+                r"connect(?:ion|ing)? (?:failed|refused|reset|error)|cannot connect|unable to connect|network is unreachable|name resolution|dns error|failed to connect",
+            ),
+            ("apiFailure", r"api error|bad gateway|service unavailable|\b50[0234]\b"),
+        ):
+            if re.search(pattern, text):
+                category = label
+                break
     return event(
         record.created,
         "critical" if record.levelno >= logging.CRITICAL else "error",
@@ -85,14 +115,16 @@ def sample(manager):
 
 
 class SystemHistory:
-    def __init__(self, path):
+    def __init__(self, path, options=None, started=0):
+        self.opts = alerts.settings(options or {})
+        self.ready_at = started + 60 * self.opts["sys_delay"] if started else 0
         self.path = Path(path)
 
     def remove(self):
         for suffix in ("", "-journal", "-wal", "-shm"):
             Path(str(self.path) + suffix).unlink(missing_ok=True)
 
-    def sync(self, batch, states, now, query=None):
+    def sync(self, batch, states, now, query=None, notify=False):
         with closing(sqlite3.connect(self.path, timeout=2)) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, ts REAL, kind TEXT, source TEXT, detail TEXT)"
@@ -102,6 +134,10 @@ class SystemHistory:
                 "CREATE TABLE IF NOT EXISTS issues(source TEXT PRIMARY KEY, state TEXT)"
             )
             db.execute("CREATE TABLE IF NOT EXISTS known(key TEXT PRIMARY KEY)")
+            alerts.prepare(db, now)
+            db.execute(
+                "INSERT OR IGNORE INTO outages SELECT source,?,0 FROM issues", (now,)
+            )
             for _, stamp, kind, version, _ in batch:
                 if kind == "session":
                     old = db.execute(
@@ -128,6 +164,7 @@ class SystemHistory:
                         state = "recovered" if state == "loaded" else "untracked"
                     else:
                         continue
+                    alerts.track(db, name, state, now, self.opts)
                     db.execute(
                         "INSERT INTO events VALUES(?,?,?,?,?)",
                         event(now, "state", name, state),
@@ -137,8 +174,13 @@ class SystemHistory:
                 "DELETE FROM events WHERE rowid IN (SELECT rowid FROM events ORDER BY ts DESC,rowid DESC LIMIT -1 OFFSET ?)",
                 (LIMIT,),
             )
+            alerts.collect(db, batch, now, self.opts, self.ready_at)
+            db.execute("DELETE FROM muted WHERE expires<=?", (now,))
             if query is None:
+                if notify:
+                    return alerts.reserve(db, now, self.opts, self.ready_at, states)
                 return None
+            alerts.review(db, query, now)
             return self.report(db, states or {}, now, query)
 
     def report(self, db, states, now, q):
@@ -162,11 +204,21 @@ class SystemHistory:
                 (since,),
             )
         }
+        muted = dict(db.execute("SELECT domain,expires FROM muted"))
+        outages = dict(db.execute("SELECT domain,since FROM outages"))
+        recoveries = dict(
+            db.execute(
+                "SELECT source,count(*) FROM events WHERE kind='state' AND detail='recovered' AND ts BETWEEN ? AND ? GROUP BY source",
+                (since, now),
+            )
+        )
+        reviewed = {r[0] for r in db.execute("SELECT id FROM reviews")}
+        records = []
         timeline = []
         search = q.get("search", "").strip().lower()
         view = q["view"]
-        for ts, kind, name, detail in db.execute(
-            "SELECT ts,kind,source,detail FROM events WHERE ts BETWEEN ? AND ? ORDER BY ts DESC,rowid DESC",
+        for uid, ts, kind, name, detail in db.execute(
+            "SELECT id,ts,kind,source,detail FROM events WHERE ts BETWEEN ? AND ? ORDER BY ts DESC,rowid DESC",
             (since, now),
         ):
             if kind not in ("error", "critical"):
@@ -174,17 +226,25 @@ class SystemHistory:
                     timeline.append((ts, name, detail, kind))
                 continue
             key = f"{name}:{kind}:{detail}"
-            group = groups.setdefault(
-                key,
-                dict(
+            if view == "records" and search in key.lower():
+                flag = q.get("filter", "all")
+                if (
+                    flag == "all"
+                    or flag == kind
+                    or (flag == "handled" and uid in reviewed)
+                    or (flag == "open" and uid not in reviewed)
+                ):
+                    records.append((uid, ts, name, kind, detail))
+            if key not in groups:
+                groups[key] = dict(
                     source=name,
                     key=key,
                     kind=kind,
                     detail=detail,
                     last=iso(ts),
                     count=0,
-                ),
-            )
+                )
+            group = groups[key]
             group["count"] += 1
             group["first_ts"] = ts
             totals[kind] += 1
@@ -203,14 +263,31 @@ class SystemHistory:
             first = row.pop("first_ts")
             row["first"] = iso(first)
         status = q.get("filter", "all")
-        if view == "timeline":
+        if view == "records":
+            rows = records
+        elif view == "sysMuted":
+            rows = [
+                dict(source=name, expires=iso(end) if end else None)
+                for name, end in sorted(muted.items())
+                if search in name
+            ]
+        elif view == "timeline":
             rows = [
                 dict(time=iso(ts), source=name, detail=detail, kind=kind)
                 for ts, name, detail, kind in timeline
             ]
         elif view == "integrations":
             rows = [
-                dict(source=name, detail=s)
+                dict(
+                    source=name,
+                    detail=s,
+                    since=iso(outages[name]) if name in outages else None,
+                    seconds=max(0, int(now - outages[name]))
+                    if name in outages
+                    else None,
+                    recoveries=recoveries.get(name, 0),
+                    muted=name in muted,
+                )
                 for name, s in sorted(
                     states.items(), key=lambda x: (x[1] not in ISSUES, x[0])
                 )
@@ -249,16 +326,30 @@ class SystemHistory:
             if view == "overview":
                 rows = sorted(rows, key=lambda r: -r["count"])[:5]
         page = min(q.get("page", 0), max(0, (len(rows) - 1) // 25))
+        items = rows[page * 25 : page * 25 + 25]
+        if view == "records":
+            items = [
+                dict(
+                    id=uid,
+                    time=iso(ts),
+                    source=name,
+                    kind=kind,
+                    detail=detail,
+                    handled=uid in reviewed,
+                )
+                for uid, ts, name, kind, detail in items
+            ]
         return dict(
             view=view,
             generated_at=iso(now),
             summary=totals,
             trend=dict(bucket_seconds=step, buckets=list(buckets.values())),
-            items=rows[page * 25 : page * 25 + 25],
+            items=items,
             total=len(rows),
             page=page,
             page_size=25,
             live=bool(states),
+            ready_at=iso(self.ready_at) if now < self.ready_at else None,
         )
 
 
