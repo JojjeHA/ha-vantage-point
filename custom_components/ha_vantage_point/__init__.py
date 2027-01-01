@@ -13,6 +13,7 @@ from homeassistant.helpers.storage import Store
 
 from .automation_data import DB_NAME as AUTO_DB
 from .automation_data import AutomationHistory
+from .cerberus import History as CerberusHistory
 from .checkpoint_charlie import normalized_address
 from .const import DOMAIN
 from .dashboard import async_setup_dashboard, register_panel, remove_panel
@@ -88,6 +89,10 @@ async def async_setup_entry(hass, entry):
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, runtime.async_stop)
     )
+    await runtime.cerberus.check()
+    entry.async_on_unload(
+        async_track_time_interval(hass, runtime.cerberus.check, timedelta(minutes=1))
+    )
     register_panel(hass)
     runtime._schedule_intelligence()
     runtime._schedule_alerts()
@@ -110,6 +115,9 @@ async def async_unload_entry(hass, entry):
 async def async_remove_entry(hass, entry):
     """Delete local counters and history when the integration is removed."""
     await Store(hass, 1, DOMAIN).async_remove()
+    await hass.async_add_executor_job(
+        CerberusHistory(hass.config.path(".storage")).remove
+    )
     history = SecurityHistory(hass.config.path(".storage", DB_NAME))
     await hass.async_add_executor_job(history.remove)
     activity = AutomationHistory(hass.config.path(".storage", AUTO_DB))

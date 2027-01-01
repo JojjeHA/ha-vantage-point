@@ -35,7 +35,7 @@ def test_localizations():
         == sv["entity"]["sensor"].keys()
         == read(COMP / "icons.json")["entity"]["sensor"].keys()
     )
-    assert len(keys) == 20
+    assert len(keys) == 34
     for data in (strings, sv):
         assert data["config"]["step"]["user"]["description"]
         assert data["config"]["abort"]["already_configured"]

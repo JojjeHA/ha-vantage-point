@@ -96,6 +96,54 @@
           "delivery_error": "Leveransfel",
           "storage_error": "Lagringsfel"
         }
+      },
+      "cerberus_health": {
+        "name": "Cerberus hälsa",
+        "state": {
+          "healthy": "Frisk",
+          "degraded": "Nedsatt",
+          "warning": "Varning",
+          "critical": "Kritisk"
+        }
+      },
+      "cerberus_incidents": {
+        "name": "Cerberus aktiva incidenter"
+      },
+      "cerberus_critical": {
+        "name": "Cerberus kritiska incidenter"
+      },
+      "cerberus_healthy": {
+        "name": "Cerberus friska moduler"
+      },
+      "cerberus_last_check": {
+        "name": "Cerberus senaste lyckade kontroll"
+      },
+      "cerberus_uptime": {
+        "name": "Cerberus uppskattad övervakningstid senaste dygnet"
+      },
+      "cerberus_gaps": {
+        "name": "Cerberus övervakningsavbrott senaste dygnet"
+      },
+      "cerberus_dropped": {
+        "name": "Cerberus tappade poster senaste dygnet"
+      },
+      "cerberus_pending": {
+        "name": "Cerberus väntande poster"
+      },
+      "cerberus_size": {
+        "name": "Cerberus total databasstorlek"
+      },
+      "cerberus_growth": {
+        "name": "Cerberus databastillväxt senaste dygnet"
+      },
+      "cerberus_free": {
+        "name": "Cerberus ledigt diskutrymme"
+      },
+      "cerberus_failed": {
+        "name": "Cerberus misslyckade notifieringsanrop senaste dygnet"
+      },
+      "cerberus_recoveries": {
+        "name": "Cerberus återställda kontroller senaste dygnet"
       }
     }
   },

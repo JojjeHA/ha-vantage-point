@@ -98,6 +98,7 @@ def format_notice(alert, language):
 class AlertDelivery:
     def __init__(self, hass, settings, sounds=None):
         self.sounds = sounds or SoundSettings()
+        self.failed_channels = 0
         self.hass = hass
         self.settings = settings
 
@@ -246,4 +247,6 @@ class AlertDelivery:
                 settings.notify_action.split(".", 1)[1],
                 notice,
             )
+        if not test:
+            self.failed_channels += sum(not success for success in channels.values())
         return channels

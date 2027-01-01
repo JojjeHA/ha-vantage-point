@@ -18,6 +18,7 @@
 2. As an administrator, open **HA Vantage Point** in the sidebar. In **Checkpoint Charlie → Overview**, check **Log monitoring** and **History storage**. Zero events and disabled optional services are expected at first.
 3. In **Automation Monitor → Automations**, search for an enabled automation. After its next normal run, refresh and check **Starts** and **Last observed start**. There is no historical import.
 4. In **System Monitor → Integrations**, confirm the current domains appear. Check **Timeline** for the monitoring session and Core version.
+5. On the HA Vantage Point device, open **Cerberus health** and inspect the module states. Detailed sensors are under **Diagnostic**. Allow two minutes for initial samples. See [Watchdog](WATCHDOG.md).
 
 ## Updating and troubleshooting
 

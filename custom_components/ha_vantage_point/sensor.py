@@ -10,6 +10,7 @@ from homeassistant.components.sensor import (
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 
+from .cerberus import KEYS, LEVELS
 from .const import (
     ALERT_SENSORS,
     COUNTERS,
@@ -34,6 +35,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
             *SECURITY_SENSORS,
             *INTEL_SENSORS,
             *ALERT_SENSORS,
+            *KEYS,
         )
     )
 
@@ -50,7 +52,24 @@ class VantageSensor(SensorEntity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)}, name=NAME, manufacturer="JojjeHA"
         )
-        if key in ALERT_SENSORS:
+        if key in KEYS:
+            self.guard = entry.runtime_data.cerberus
+            if key == "cerberus_health":
+                self._attr_device_class = SensorDeviceClass.ENUM
+                self._attr_options = list(LEVELS)
+            else:
+                self._attr_entity_category = EntityCategory.DIAGNOSTIC
+                if key == "cerberus_last_check":
+                    self._attr_device_class = SensorDeviceClass.TIMESTAMP
+                else:
+                    self._attr_state_class = SensorStateClass.MEASUREMENT
+                    self._attr_native_unit_of_measurement = {
+                        "cerberus_size": "MB",
+                        "cerberus_growth": "MB",
+                        "cerberus_free": "GB",
+                        "cerberus_uptime": "%",
+                    }.get(key)
+        elif key in ALERT_SENSORS:
             if key in ("alerts_risk_level", "alerts_status"):
                 self._attr_device_class = SensorDeviceClass.ENUM
                 self._attr_options = list(
@@ -72,6 +91,8 @@ class VantageSensor(SensorEntity):
 
     @property
     def native_value(self):
+        if self.translation_key in KEYS:
+            return self.guard.read(self.translation_key.removeprefix("cerberus_"))
         if self.translation_key == "watchdog":
             return int(hooks_ready(self.monitor))
         if self.translation_key in ALERT_SENSORS:
@@ -83,6 +104,12 @@ class VantageSensor(SensorEntity):
         if self.translation_key in SECURITY_SENSORS:
             return self.monitor.history_value(self.translation_key)
         return self.monitor.snapshot()[self.translation_key]
+
+    @property
+    def extra_state_attributes(self):
+        if self.translation_key in KEYS:
+            return self.guard.attributes(self.translation_key.removeprefix("cerberus_"))
+        return None
 
     async def async_update(self):
         """Values are read from memory by native_value."""

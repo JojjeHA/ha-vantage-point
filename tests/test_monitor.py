@@ -1422,3 +1422,112 @@ def test_system_disable_and_transient_issue(tmp_path):
     store = sysmon.SystemHistory(store.path, {"sys_enabled": True}, now)
     assert not store.sync([], bad, now + 1, notify=True)
     assert not store.sync([], {"demo": "loaded"}, now + 301, notify=True)
+
+
+cerberus = import_module("vantage_test.cerberus")
+
+
+@pytest.mark.parametrize(
+    "seconds,expected", [(0, 0), (119, 0), (120, 1), (300, 2), (600, 3)]
+)
+def test_cerberus_heartbeat(seconds, expected):
+    assert cerberus.rank(seconds) == expected
+
+
+def cerberus_stores(folder, now):
+    import_module("vantage_test.security_history").SecurityHistory(
+        folder / cerberus.SECURITY_DB
+    ).write([], now)
+    _automation_data().AutomationHistory(folder / cerberus.AUTO_DB).write(
+        [], set(), set(), now
+    )
+    sysmon.SystemHistory(folder / cerberus.SYSTEM_DB).sync([], {}, now)
+    return cerberus.History(folder)
+
+
+def test_cerberus_coverage_loss_and_reload(tmp_path):
+    now = 1800000000
+    store = cerberus_stores(tmp_path, now)
+    data = dict(flags={}, depth={"security": 3}, drops={"security": 0}, failed=0)
+    first, flags, _ = store.write(now, data)
+    assert not flags and first["uptime"] is None
+    second, _, _ = store.write(now + 60, data)
+    assert second["uptime"] == 100 and second["pending"] == 3
+    data.update(drops={"security": 2}, failed=1)
+    values, flags, _ = store.write(now + 120, data)
+    assert flags["security.loss"] == 3 and values["failed"] == 1
+    assert values["dropped"] == 2
+    values, flags, _ = store.write(now + 180, data)
+    assert not flags and values["recoveries"] == 2 and values["dropped"] == 2
+    restart = cerberus.History(tmp_path)
+    data.update(drops={"security": 0}, failed=0)
+    values, flags, _ = restart.write(now + 480, data)
+    assert values["gaps"] == 1 and flags["cerberus.gap"] == 2
+    assert values["uptime"] == 12.5 and values["failed"] == 1
+    values, flags, _ = restart.write(now + cerberus.DAY + 600, data)
+    assert values["failed"] == values["dropped"] == 0
+    assert values["growth"] is not None
+
+
+def test_cerberus_capacity_and_pruning(tmp_path, monkeypatch):
+    now = 1800000000
+    store = cerberus_stores(tmp_path, now)
+    mod = _automation_data()
+    monkeypatch.setattr(mod, "LIMIT", 3)
+    db = mod.AutomationHistory(tmp_path / cerberus.AUTO_DB)
+    rows = [
+        (str(i), now - i * 86400, "automation.private", "start", None, None, None)
+        for i in [0, 1, 2, 3, 95]
+    ]
+    db.write(rows, set(), set(), now)
+    data = dict(flags={}, depth={}, drops={}, failed=0)
+    monkeypatch.setitem(
+        cerberus.DATABASES, "automation", (cerberus.AUTO_DB, "activity", 3)
+    )
+    values, flags, report = store.write(now, data)
+    assert flags["automation.capacity"] == 1
+    assert report["automation"]["removed_age"] == 1
+    assert report["automation"]["removed_capacity"] == 1
+    assert report["automation"]["estimated_days"] == 2
+    assert "private" not in repr(report)
+    assert values["healthy"] == 3
+    store.remove()
+    assert not store.path.exists()
+
+
+def test_cerberus_missing_database(tmp_path):
+    now = 1800000000
+    store = cerberus_stores(tmp_path, now)
+    path = tmp_path / cerberus.AUTO_DB
+    path.unlink()
+    data = dict(flags={}, depth={}, drops={}, failed=0)
+    values, flags, _ = store.write(now, data)
+    assert not path.exists()
+    assert values["size"] is None and flags["automation.read"] == 2
+    _automation_data().AutomationHistory(path).write([], set(), set(), now)
+    assert store.write(now + 60, data)[0]["healthy"] == 4
+
+
+def test_cerberus_orderly_reload_and_retention(tmp_path):
+    now = 1800000000
+    data = dict(flags={}, depth={}, drops={}, failed=0)
+    store = cerberus_stores(tmp_path, now)
+    store.write(now, data)
+    store.write(now + 90, data, stop=True)
+    guard = cerberus.History(tmp_path)
+    values, flags, _ = guard.write(now + 100, data)
+    assert not flags and values["gaps"] == 0 and values["uptime"] == 90
+    _, _, report = guard.write(now + 92 * cerberus.DAY, data)
+    assert report["cerberus"]["removed_age"] == 3
+
+
+def test_cerberus_disk_space(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    now = 1800000000
+    store = cerberus_stores(tmp_path, now)
+    monkeypatch.setattr(
+        cerberus.shutil, "disk_usage", lambda _: SimpleNamespace(free=100 * 1024**2)
+    )
+    values, flags, _ = store.write(now, dict(flags={}, depth={}, drops={}, failed=0))
+    assert flags["cerberus.disk"] == 3 and values["health"] == "critical"

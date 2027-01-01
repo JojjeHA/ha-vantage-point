@@ -96,6 +96,54 @@
           "delivery_error": "Delivery error",
           "storage_error": "Storage error"
         }
+      },
+      "cerberus_health": {
+        "name": "Cerberus health",
+        "state": {
+          "healthy": "Healthy",
+          "degraded": "Degraded",
+          "warning": "Warning",
+          "critical": "Critical"
+        }
+      },
+      "cerberus_incidents": {
+        "name": "Cerberus active incidents"
+      },
+      "cerberus_critical": {
+        "name": "Cerberus critical incidents"
+      },
+      "cerberus_healthy": {
+        "name": "Cerberus healthy modules"
+      },
+      "cerberus_last_check": {
+        "name": "Cerberus last successful check"
+      },
+      "cerberus_uptime": {
+        "name": "Cerberus estimated monitoring uptime last 24h"
+      },
+      "cerberus_gaps": {
+        "name": "Cerberus monitoring gaps last 24h"
+      },
+      "cerberus_dropped": {
+        "name": "Cerberus dropped records last 24h"
+      },
+      "cerberus_pending": {
+        "name": "Cerberus pending records"
+      },
+      "cerberus_size": {
+        "name": "Cerberus total database size"
+      },
+      "cerberus_growth": {
+        "name": "Cerberus database growth last 24h"
+      },
+      "cerberus_free": {
+        "name": "Cerberus free disk space"
+      },
+      "cerberus_failed": {
+        "name": "Cerberus failed notification channels last 24h"
+      },
+      "cerberus_recoveries": {
+        "name": "Cerberus cleared checks last 24h"
       }
     }
   },

@@ -56,9 +56,51 @@ async def lifecycle(tmp_path):
         assert await integration.async_setup_entry(hass, entry)
         entities = []
         await sensor.async_setup_entry(hass, entry, entities.extend)
-        assert len(entities) == 20
+        assert len(entities) == 34
         by_key = {entity.translation_key: entity for entity in entities}
         assert by_key["watchdog"].native_value == 1
+        guard = entry.runtime_data.cerberus
+        assert by_key["cerberus_health"].native_value == "healthy", guard.flags
+        assert by_key["cerberus_healthy"].native_value == 4
+        assert by_key["cerberus_size"].native_value > 0
+        assert by_key["cerberus_growth"].native_value is None
+        assert by_key["cerberus_last_check"].native_value.tzinfo
+        assert len(by_key["cerberus_size"].extra_state_attributes["databases"]) == 4
+        assert "SECRET" not in repr([e.extra_state_attributes for e in entities])
+        if cycle == 0:
+            with patch.object(
+                guard.history, "write", side_effect=sqlite3.OperationalError
+            ):
+                await guard.check()
+            assert guard.read("health") == "critical"
+            await guard.check()
+            assert guard.read("health") == "healthy"
+            queue = entry.runtime_data.monitor.pending
+            queue.extend([None] * int(queue.maxlen * 0.8))
+            try:
+                await guard.check()
+                assert guard.read("health") == "healthy"
+                await guard.check()
+                assert guard.read("health") == "warning"
+                assert guard.read("pending") == len(queue)
+            finally:
+                queue.clear()
+            await guard.check()
+            assert guard.read("health") == "healthy"
+            guard.beats["automation"] -= 610
+            assert guard.read("critical") == 1
+            await entry.runtime_data.async_persist(schedule_lookup=False)
+            await guard.check()
+            assert guard.read("critical") == 0
+            logging.getLogger().removeHandler(entry.runtime_data.monitor)
+            try:
+                await guard.check()
+                assert guard.read("health") == "critical"
+            finally:
+                logging.getLogger().addHandler(entry.runtime_data.monitor)
+            await guard.check()
+            assert guard.read("health") == "healthy"
+            assert guard.read("recoveries") >= 1
         assert by_key["security_history_status"].native_value == 1
         hass.bus.async_fire("automation_triggered", {"entity_id": "automation.demo"})
         logging.getLogger(LOGGER).warning(
@@ -104,6 +146,7 @@ async def lifecycle(tmp_path):
     await integration.async_remove_entry(hass, entry)
     assert await Store(hass, 1, DOMAIN).async_load() is None
     assert not Path(hass.config.path(".storage", DB_NAME)).exists()
+    assert guard.closed and not guard.history.path.exists()
 
 
 def test_abuseipdb_adapter():

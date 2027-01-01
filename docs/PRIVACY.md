@@ -11,3 +11,5 @@ When enabled, AbuseIPDB receives eligible public addresses. Its separate profile
 See [security history](CHECKPOINT_CHARLIE.md#security-history) and [automation history](AUTOMATION_MONITOR.md) for storage details.
 
 [System Monitor](SYSTEM_MONITOR.md) stores up to 50,000 local observations for up to 90 days. Source labels, integration domains, error categories, times, states and Core versions can reveal installed software. Known labels and unresolved domain states can persist longer. The system database omits log messages, stack traces, config entry titles, account identifiers and flow payloads. Removing HA Vantage Point deletes its system database. Earlier backups are unaffected.
+
+[Cerberus Core](WATCHDOG.md) records local check times, internal health flags, session markers, space usage and aggregate counts. Its database retains up to 90 days or 140,000 samples. Automatic pruning counters persist in each database. Diagnostic sensor attributes expose aggregate activity timestamps and storage figures to Home Assistant and may be retained by Recorder. Removing the integration removes the local databases. Cerberus makes no external requests.
