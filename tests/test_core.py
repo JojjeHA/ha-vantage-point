@@ -567,6 +567,26 @@ def test_dashboard_admin_endpoint_and_panel(tmp_path):
             assert not conn.async_handle_exception.called
             return conn
 
+        from custom_components.ha_vantage_point.dashboard import websocket_system
+
+        sysmsg = websocket_system._ws_schema(
+            {"type": DOMAIN + "/system_dashboard", "id": 9}
+        )
+        with pytest.raises(Unauthorized):
+            websocket_system(
+                hass, SimpleNamespace(user=SimpleNamespace(is_admin=False)), sysmsg
+            )
+        hass.config_entries.async_entries.return_value = []
+        hass.config_entries.flow.async_progress.return_value = []
+        logging.getLogger("custom_components.example").error("SECRET")
+        completed = asyncio.Event()
+        client = Mock()
+        client.user = SimpleNamespace(is_admin=True)
+        client.send_result.side_effect = lambda *_: completed.set()
+        websocket_system(hass, client, sysmsg)
+        await asyncio.wait_for(completed.wait(), 3)
+        overview = client.send_result.call_args.args[1]
+        assert overview["summary"]["error"] >= 1 and "SECRET" not in repr(overview)
         conn = await query(view="overview")
         assert conn.send_result.call_args.args[1]["summary"]["failures"] == 1
         data = (await query(view="profile", ip="8.8.8.8")).send_result.call_args.args[1]

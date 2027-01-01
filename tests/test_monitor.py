@@ -1152,3 +1152,104 @@ def test_findings_review_by_check_and_delete(tmp_path):
     db.change_rule(a, "burst", 35, 0, now)
     assert report("open")["total"] == 29
     assert report("ignored")["total"] == 1
+
+
+sysmon = import_module("vantage_test.system_monitor")
+
+
+def test_system_security_and_groups(tmp_path):
+    store = sysmon.SystemHistory(tmp_path / sysmon.DB_NAME)
+    m = Monitor()
+    now = 1800000000
+    for level, age in [(40, 90000), (40, 20), (40, 10), (50, 1), (30, 1)]:
+        record = logging.LogRecord(
+            "custom_components.demo.PRIVATE",
+            level,
+            "PRIVATE",
+            0,
+            "SECRET %s",
+            ("TOKEN",),
+            (TimeoutError, TimeoutError("PASSWORD"), None),
+        )
+        record.created = now - age
+        m.emit(record)
+    batch = m.system_batch()
+    assert len(batch) == 4
+    m.system_batch(batch)
+    q = dict(days=1, view="incidents")
+    result = store.sync(m.system_batch(), {}, now, q)
+    assert result["summary"] == dict(error=2, critical=1, groups=2, attention=0)
+    assert result["items"][1]["count"] == 2
+    key = result["items"][1]["key"]
+    assert key == "custom.demo:error:timeout"
+    assert store.sync(batch, {}, now, dict(q, filter="newGroup"))["total"] == 1
+    assert (
+        store.sync([], {}, now, dict(q, mark=key, known=True, filter="known"))["total"]
+        == 1
+    )
+    assert store.sync([], {}, now, dict(q, filter="unknownGroup"))["total"] == 1
+    for value in (b"SECRET", b"PRIVATE", b"TOKEN", b"PASSWORD"):
+        assert value not in store.path.read_bytes()
+    assert store.sync([], {}, now + 91 * 86400, q)["total"] == 0
+    assert (
+        store.sync([], {}, now + 91 * 86400, dict(q, filter="known"))["items"][0][
+            "count"
+        ]
+        == 0
+    )
+    assert (
+        store.sync([], {}, now, dict(q, filter="known", mark=key, known=False))["total"]
+        == 0
+    )
+    store.remove()
+    assert not store.path.exists()
+
+
+def test_system_transitions_and_versions(tmp_path, monkeypatch):
+    store = sysmon.SystemHistory(tmp_path / sysmon.DB_NAME)
+    q = dict(days=7, view="timeline")
+    now = 1800000000
+    for i, state in enumerate(
+        ["reauth", "reauth", "pending", "loaded", "loaded", "setup_retry", None]
+    ):
+        states = {"demo": state} if state else {}
+        store.sync(
+            [sysmon.event(now + i, "session", "v1" if i == 0 else "v2", "attached")]
+            if i < 2
+            else [],
+            states,
+            now + i,
+        )
+    result = store.sync([], {}, now + 7, q)
+    assert [r["detail"] for r in result["items"] if r["kind"] == "state"] == [
+        "untracked",
+        "setup_retry",
+        "recovered",
+        "reauth",
+    ]
+    assert sum(r["detail"] == "versionChanged" for r in result["items"]) == 1
+    monkeypatch.setattr(sysmon, "LIMIT", 2)
+    assert store.sync([], {}, now + 8, q)["total"] == 2
+
+
+def test_system_sampling():
+    from types import SimpleNamespace as NS
+
+    def entry(key, s):
+        return NS(
+            domain="demo",
+            entry_id=key,
+            source="user",
+            state=NS(value=s),
+            disabled_by=None,
+        )
+
+    manager = NS(
+        async_entries=lambda: [entry("a", "loaded"), entry("b", "setup_retry")],
+        flow=NS(
+            async_progress=lambda: [dict(context=dict(source="reauth", entry_id="a"))]
+        ),
+    )
+    assert sysmon.sample(manager) == {"demo": "reauth"}
+    manager.flow.async_progress = lambda: []
+    assert sysmon.sample(manager) == {"demo": "setup_retry"}

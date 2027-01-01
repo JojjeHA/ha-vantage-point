@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Starta lokal övervakning. I upp till 90 dagar sparas högst 50 000 säkerhetshändelser med IP-adresser och filtrerade sökvägs- och klientuppgifter samt 100 000 automationshändelser med entitets-ID och tidpunkter. Räknare, senaste start och inställningar kan sparas längre. Externa IP-uppslag och notiser är avstängda från början."
+        "description": "Starta lokal övervakning. I upp till 90 dagar sparas högst 50 000 säkerhetshändelser med IP-adresser och filtrerade sökvägs- och klientuppgifter samt 100 000 automationshändelser med entitets-ID och tidpunkter. Upp till 50 000 systemhändelser med källa, status och Core-version sparas i högst 90 dagar. Räknare, kändmarkeringar, senaste start och inställningar kan sparas längre. Externa IP-uppslag och notiser är avstängda från början."
       }
     },
     "abort": {

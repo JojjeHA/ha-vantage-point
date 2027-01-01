@@ -14,6 +14,8 @@ from .checkpoint_charlie import normalized_address
 from .const import DOMAIN
 from .dashboard_data import KINDS, MAX_PAGE, SCOPES, SEVERITIES, SORTS, VIEWS
 from .notification_sounds import LEVELS
+from .system_monitor import ISSUES
+from .system_monitor import VIEWS as SYS_VIEWS
 
 PANEL_PATH = "ha-vantage-point"
 ASSET_PATH = "/ha_vantage_point_assets"
@@ -205,6 +207,52 @@ async def websocket_rule(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/system_dashboard",
+        vol.Optional("view", default="overview"): vol.In(SYS_VIEWS),
+        vol.Optional("days", default=7): vol.In((1, 7, 30, 90)),
+        vol.Optional("search", default=""): vol.All(str, vol.Length(max=128)),
+        vol.Optional("page", default=0): vol.All(int, vol.Range(min=0, max=4000)),
+        vol.Optional("filter", default="all"): vol.In(
+            (
+                "all",
+                "unknownGroup",
+                "known",
+                "newGroup",
+                "repeatGroup",
+                "critical",
+                "error",
+                "attention",
+                "pending",
+                "loaded",
+                *ISSUES,
+            )
+        ),
+        vol.Optional("mark"): vol.All(str, vol.Length(min=1, max=110)),
+        vol.Optional("known"): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_system(hass, connection, msg):
+    runtime = hass.data.get(DOMAIN)
+    if runtime is None:
+        connection.send_error(msg["id"], "not_loaded", "Not loaded")
+        return
+    if ("mark" in msg) != ("known" in msg) or (
+        "mark" in msg and msg["view"] != "incidents"
+    ):
+        connection.send_error(msg["id"], "invalid_format", "Invalid review")
+        return
+    try:
+        result = await runtime.async_system(msg)
+    except HomeAssistantError:
+        connection.send_error(msg["id"], "unavailable", "System history unavailable")
+        return
+    connection.send_result(msg["id"], result)
+
+
 async def async_setup_dashboard(hass):
     """Expose only bundled static frontend assets; no data is served statically."""
     root = Path(__file__).parent
@@ -222,6 +270,7 @@ async def async_setup_dashboard(hass):
         ]
     )
     websocket_api.async_register_command(hass, websocket_dashboard)
+    websocket_api.async_register_command(hass, websocket_system)
     websocket_api.async_register_command(hass, websocket_automations)
     websocket_api.async_register_command(hass, websocket_review)
     websocket_api.async_register_command(hass, websocket_rule)
@@ -239,7 +288,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=automation6",
+                "module_url": f"{ASSET_PATH}/panel.js?v=system1",
                 "embed_iframe": False,
                 "trust_external": False,
             }
