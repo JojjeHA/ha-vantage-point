@@ -12,10 +12,10 @@ HA Vantage Point helps you investigate failed sign-ins, automation errors and ov
 | --- | --- |
 | [Checkpoint Charlie](docs/CHECKPOINT_CHARLIE.md) | Review failed authentication, observed bans and optional IP reputation checks. |
 | [Automation Monitor](docs/AUTOMATION_MONITOR.md) | Investigate execution errors, frequent starts, conflicting commands and inactivity. |
-| [System Monitor](docs/SYSTEM_MONITOR.md) | Count errors logged by Home Assistant and custom integrations. |
+| [System Monitor](docs/SYSTEM_MONITOR.md) | Review grouped errors, reauthentication requests and integration state changes. |
 | [Watchdog](docs/WATCHDOG.md) | Check whether the integration can receive HTTP warnings. |
 
-The administrator panel includes Checkpoint Charlie and Automation Monitor. All four modules contribute to 20 sensors on one device.
+The administrator panel includes Checkpoint Charlie, Automation Monitor and System Monitor. All four modules contribute to 20 sensors on one device.
 
 ## Installation
 
@@ -25,6 +25,6 @@ Use HACS to add `https://github.com/JojjeHA/ha-vantage-point` as a custom integr
 
 ## Privacy
 
-Monitoring starts locally. IP addresses and automation activity are stored on your instance. External IP lookups and notifications are off by default. Findings are indicators for review. The integration does not block addresses or change automations.
+Monitoring starts locally. IP addresses, system observations and automation activity are stored on your instance. External IP lookups and notifications are off by default. Findings are indicators for review. The integration does not block addresses or change automations.
 
 [Privacy and retention](docs/PRIVACY.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [Development](docs/DEVELOPMENT.md) · [MIT license](LICENSE)

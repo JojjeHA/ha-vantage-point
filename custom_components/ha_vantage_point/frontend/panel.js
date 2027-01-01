@@ -3,8 +3,60 @@ const COMMAND = "ha_vantage_point/security_dashboard";
 const ASSETS = new URL(".", import.meta.url);
 const TABS = ["overview", "events", "sources", "alerts"];
 const AUTO_TABS=["activity","inventory","findings","inactivity","exceptions"];
+const SYSTEM_TABS=["overview","incidents","integrations","timeline"];
 const TEXT = {
   en: {
+    sysTitle: "System Monitor",
+    sysSub: "System errors and integration health",
+    incidents: "Incidents",
+    integrations: "Integrations",
+    timeline: "Timeline",
+    sysError: "Errors", sysLevel: "Log level", sysOne: "Error",
+    sysGroups: "Error groups",
+    sysTrend: "Errors over time",
+    sysTop: "Most frequent errors",
+    attentionNow: "Needs attention now",
+    attention: "Needs attention",
+    sysLogs: "Open system logs",
+    sysSearch: "Search source",
+    sysFilter: "Filter",
+    sysState: "Current state",
+    sysCategory: "Category",
+    sysCount: "Occurrences",
+    sysSource: "Source",
+    sysOrigin: "Integration / Core version",
+    sysEmpty: "No matching observations.",
+    sysHint: "Grouped by source, level and category. Use the timestamps to find details in system logs.",
+    sysLive: "Current status by domain. A loaded integration may still report errors.",
+    sysTimeline: "Observed integration changes and Core versions. Monitoring can start during a reload.",
+    sysDropped: "Dropped since load",
+    sysLoading: "Loading system data…",
+    sysFailed: "System data unavailable. Refresh to check the result.",
+    known: "Known",
+    unknownGroup: "Unmarked",
+    newGroup: "First seen in period",
+    repeatGroup: "Repeated",
+    markKnown: "Mark as known",
+    unmark: "Remove known label",
+    setup_error: "Setup failed",
+    setup_retry: "Retrying setup",
+    migration_error: "Migration failed",
+    failed_unload: "Unload failed",
+    reauth: "Reauthentication required",
+    loaded: "Loaded",
+    pending: "Not fully loaded",
+    recovered: "Loaded again",
+    untracked: "No longer tracked",
+    attached: "Monitor started",
+    startup: "Core startup observed",
+    versionChanged: "Core version changed",
+    timeout: "Timeout",
+    connection: "Connection",
+    permission: "Permission",
+    invalidData: "Data or type",
+    osError: "Operating system",
+    other: "Unclassified",
+
     ignored:"Ignored", activeRule:"Active exception", viewRules:"View exceptions", deleteOne:"Delete finding",
     deleteOneNote:"Permanently delete this occurrence and update the finding count? Starts, monitoring rules and other findings stay intact. This cannot be undone.",
     exceptions:"Exceptions",exceptionsHelp:"Active rules by automation. Restore a rule to resume the default. Full exclusions are managed in integration settings.",
@@ -106,6 +158,57 @@ const TEXT = {
     dataNote: "Recorded observations only. Gaps in monitoring may affect counts.", scoreNote: "Provider score, not a probability of intrusion.",
   },
   sv: {
+    sysTitle: "System Monitor",
+    sysSub: "Systemfel och integrationsstatus",
+    incidents: "Incidenter",
+    integrations: "Integrationer",
+    timeline: "Tidslinje",
+    sysError: "Fel", sysLevel: "Loggnivå", sysOne: "Fel",
+    sysGroups: "Felgrupper",
+    sysTrend: "Fel över tid",
+    sysTop: "Vanligaste felen",
+    attentionNow: "Kräver åtgärd nu",
+    attention: "Kräver åtgärd",
+    sysLogs: "Öppna systemloggar",
+    sysSearch: "Sök efter källa",
+    sysFilter: "Filter",
+    sysState: "Aktuell status",
+    sysCategory: "Kategori",
+    sysCount: "Antal",
+    sysSource: "Källa",
+    sysOrigin: "Integration / Core-version",
+    sysEmpty: "Inga matchande observationer.",
+    sysHint: "Grupperat efter källa, nivå och kategori. Sök på tidpunkten i systemloggen för detaljer.",
+    sysLive: "Aktuell status per domän. En inläst integration kan fortfarande rapportera fel.",
+    sysTimeline: "Observerade statusändringar och Core-versioner. Övervakningen kan starta vid en omladdning.",
+    sysDropped: "Tappade sedan start",
+    sysLoading: "Hämtar systemdata…",
+    sysFailed: "Systemdata saknas. Uppdatera för att kontrollera resultatet.",
+    known: "Kända",
+    unknownGroup: "Omarkerade",
+    newGroup: "Först observerad i perioden",
+    repeatGroup: "Återkommande",
+    markKnown: "Markera som känt",
+    unmark: "Ta bort kändmarkering",
+    setup_error: "Konfiguration misslyckades",
+    setup_retry: "Nytt startförsök",
+    migration_error: "Migrering misslyckades",
+    failed_unload: "Avlastning misslyckades",
+    reauth: "Ny inloggning krävs",
+    loaded: "Inläst",
+    pending: "Inte helt inläst",
+    recovered: "Inläst igen",
+    untracked: "Övervakas inte längre",
+    attached: "Övervakningen startade",
+    startup: "Core-uppstart observerad",
+    versionChanged: "Core-version ändrad",
+    timeout: "Tidsgräns överskriden",
+    connection: "Anslutning",
+    permission: "Behörighet",
+    invalidData: "Data eller typ",
+    osError: "Operativsystem",
+    other: "Oklassificerat",
+
     ignored:"Ignorerade", activeRule:"Aktivt undantag", viewRules:"Visa undantag", deleteOne:"Radera avvikelse",
     deleteOneNote:"Radera denna förekomst permanent och uppdatera antalet avvikelser? Starter, regler och övriga avvikelser finns kvar. Åtgärden går inte att ångra.",
     exceptions:"Undantag",exceptionsHelp:"Aktiva regler per automation. Återställ en regel för att använda standardvärdet igen. Helt undantagna automationer hanteras i integrationsinställningarna.",
@@ -212,7 +315,7 @@ const esc = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"
 const number = v => typeof v === "number" && Number.isFinite(v) ? v : null;
 const safeClass = v => ["normal","low","medium","high","critical","active","inactive","ready","checking","disabled","unavailable","storage_error","auth_error","delivery_error","local_limit","provider_limit","quiet_hours","cooldown","dispatching","dispatched","partial","failed","reserved","fresh","stale","external","local","unknown","not_checked","not_eligible"].includes(v) ? v : "unknown";
 const icon = name => `<ha-icon icon="mdi:${esc(name)}" aria-hidden="true"></ha-icon>`;
-const tabIcon = {exceptions:"tune-variant",activity:"chart-bar",inventory:"robot-outline",findings:"alert-circle-outline",inactivity:"timer-outline",overview:"view-dashboard-outline",events:"format-list-bulleted",sources:"ip-network-outline",alerts:"bell-outline"};
+const tabIcon = {incidents:"alert-circle-outline",integrations:"puzzle-outline",timeline:"timeline-clock-outline",exceptions:"tune-variant",activity:"chart-bar",inventory:"robot-outline",findings:"alert-circle-outline",inactivity:"timer-outline",overview:"view-dashboard-outline",events:"format-list-bulleted",sources:"ip-network-outline",alerts:"bell-outline"};
 
 class VantagePointPanel extends HTMLElement {
   constructor() {
@@ -234,7 +337,7 @@ class VantagePointPanel extends HTMLElement {
       clearTimeout(this._debounce);
       this._debounce = setTimeout(() => this._load(), 300);
     });
-    this._grouping="grouped";this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="open";
+    this._grouping="grouped";this._system=false;this._sysFilter="all";this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="open";
     this._tab="overview"; this._days=7; this._page=0; this._query=""; this._scope="all";
     this._kind="all"; this._sort="failures"; this._severity="all";
     this._request=0; this._profileRequest=0; this._loading=false; this._data=null; this._lang="en";
@@ -282,7 +385,7 @@ class VantagePointPanel extends HTMLElement {
     if(!v)return "—"; const d=new Date(v); if(!Number.isFinite(d.getTime()))return "—";
     const options=timeOnly?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"};
     Object.assign(options,this._clock());
-    if(this._auto&&!timeOnly)options.second="2-digit";
+    if((this._auto||this._system)&&!timeOnly)options.second="2-digit";
     try{return new Intl.DateTimeFormat(this._lang,{...options,timeZone:utc?"UTC":this._hass?.config?.time_zone}).format(d);}
     catch{return new Intl.DateTimeFormat(this._lang,options).format(d);}
   }
@@ -292,6 +395,39 @@ class VantagePointPanel extends HTMLElement {
   _pill(key,label){return `<span class="pill ${safeClass(key)}"><span class="dot"></span>${esc(label??this.t(key))}</span>`;}
   _ip(ip){return `<button class="ip-link" data-action="profile" data-ip="${esc(ip)}">${esc(ip)} ${icon("chevron-right")}</button>`;}
   _option(value,label,selected){return `<option value="${esc(value)}" ${value===selected?"selected":""}>${esc(label)}</option>`;}
+  _sysFilters(){
+    if(this._tab==="overview")return "";
+    const keys=this._tab==="incidents"?["all","newGroup","unknownGroup","known","repeatGroup","error","critical"]:
+      this._tab==="integrations"?["all","attention","reauth","setup_retry","setup_error","migration_error","failed_unload","loaded","pending"]:[];
+    const label=esc(this.t("sysSearch"));
+    return `<div class="filters"><label class="search">${icon("magnify")}<input id="search" type="search" maxlength="128" value="${esc(this._query)}" placeholder="${label}" aria-label="${label}"></label>
+      ${keys.length?`<label><span>${esc(this.t("sysFilter"))}</span><select id="sysFilter">${keys.map(k=>this._option(k,this.t(k==="error"?"sysError":k),this._sysFilter)).join("")}</select></label>`:""}</div>`;
+  }
+  _systemView(d){
+    const t=k=>esc(this.t(k)),s=d.summary,overview=d.view==="overview";
+    const source=r=>`<strong class="mono wrap">${esc(r.source)}</strong>`;
+    const state=r=>this._pill(["loaded","recovered"].includes(r.detail)?"active":["pending","untracked","startup","attached","versionChanged"].includes(r.detail)?"unknown":"medium",this.t(r.detail));
+    const date=v=>esc(this.date(v));
+    let headers=["sysSource","sysLevel","sysCategory","sysCount","first","last","review"];
+    let cells=r=>[source(r),this._pill(r.kind==="critical"?"critical":"medium",this.t(r.kind==="critical"?"critical":"sysOne")),t(r.detail),this.n(r.count),date(r.first),date(r.last),
+        overview?t(r.known?"known":r.fresh?"newGroup":"unknownGroup"):
+        `<button class="text-button" data-mark="${esc(r.key)}" data-known="${!r.known}">${t(r.known?"unmark":"markKnown")}</button>`];
+    if(d.view==="integrations"){
+      headers=["sysSource","sysState"];cells=r=>[source(r),state(r)];
+    }else if(d.view==="timeline"){
+      headers=["date","sysOrigin","event"];cells=r=>[date(r.time),source(r),state(r)];
+    }
+    const table=d.items.length?`<div class="table-scroll"><table><thead><tr>${headers.map(k=>`<th>${t(k)}</th>`).join("")}</tr></thead>
+      <tbody>${d.items.map(r=>`<tr>${cells(r).map(v=>`<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:`<div class="empty">${t("sysEmpty")}</div>`;
+    const metrics=[["error","sysError","alert-circle-outline"],["critical","critical","alert-octagon-outline"],["groups","sysGroups","layers-outline"],["attention","attentionNow","puzzle-outline"]];
+    const banner=`<section class="card auto-banner"><div>${icon("server-outline")}<strong>Home Assistant Core ${esc(this._hass?.config?.version)}</strong></div>
+      <a class="text-button" href="/config/${d.view==="integrations"?"integrations":"logs"}">${t(d.view==="integrations"?"integrations":"sysLogs")} ${icon("chevron-right")}</a></section>`;
+    const summary=`<div class="metrics">${metrics.map(([k,label,i])=>`<button class="card metric auto-metric" data-system="${k==="attention"?"integrations":"incidents"}" data-filter="${k==="groups"?"all":k}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(label)}</span><strong>${this.n(s[k])}</strong></button>`).join("")}</div>`;
+    const chart=overview?`<section class="card chart-card"><div class="section-heading"><div><h2>${t("sysTrend")}</h2><p>${t("utcBuckets")}</p></div><div class="legend"><span><i class="swatch failures"></i>${t("sysError")}</span><span><i class="swatch bans"></i>${t("critical")}</span></div></div>${this._chart(d.trend)}</section>`:"";
+    return (d.dropped||!d.live?`<div class="error card">${t("monitorWarning")} · ${t("sysDropped")} ${this.n(d.dropped)}</div>`:"")+banner+(overview?summary+chart:"")+
+      `<section class="card table-card"><div class="section-heading"><div><h2>${t(overview?"sysTop":d.view)}</h2><p>${t(d.view==="integrations"?"sysLive":d.view==="timeline"?"sysTimeline":"sysHint")}</p></div>
+      ${overview?`<button class="text-button" data-system="incidents">${t("incidents")} ${icon("chevron-right")}</button>`:""}</div>${table}${overview?"":this._pagination(d)}</section>`;
+  }
   _autoFilters(){
     const t=k=>esc(this.t(k));
     if(this._tab==="activity")return "";
@@ -361,29 +497,35 @@ class VantagePointPanel extends HTMLElement {
       const help=d.view==="exceptions"?"exceptionsHelp":d.view==="inactivity"?"idleHelp":d.view==="findings"?"findingHelp":"inventoryHelp";
       return warning+`<section class="card table-card"><div class="section-heading"><div><h2>${t(d.view)}</h2><p>${t(help)}</p></div></div>${this._autoTable(d.items,d.view)}${this._pagination(d)}</section>`+hint;
     }
+    const subtitle=k=>{
+      const count=s.unique_automations?.[k];
+      if(!Number.isInteger(count))return "";
+      const label=this.t(count===1?"automation":"inventory").toLowerCase();
+      return `<span class="metric-label" style="grid-column:1/-1">${n(count)} ${esc(label)}</span>`;
+    };
     const cells=[["starts","play-circle-outline","inventory"],["errors","alert-circle-outline","findings"],["bursts","repeat","findings"],["conflicts","swap-horizontal","findings"]];
     return warning+`<section class="card auto-banner"><div>${icon("robot-outline")}<strong>${n(s.enabled)} / ${n(s.total)} ${t("enabledNow")}</strong></div>
     <button class="text-button" data-go="inactivity">${t("inactivity")} · 30 d: ${n(s.idle30)} · 90 d: ${n(s.idle90)} ${icon("chevron-right")}</button></section>
-    <div class="metrics">${cells.map(([k,i,tab])=>`<button class="card metric auto-metric" data-go="${tab}" data-finding="${k.slice(0,-1)}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(k)}</span><strong>${n(s[k])}</strong></button>`).join("")}</div>
+    <div class="metrics">${cells.map(([k,i,tab])=>`<button class="card metric auto-metric" data-go="${tab}" data-finding="${k.slice(0,-1)}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(k)}</span><strong>${n(s[k])}</strong>${subtitle(k)}</button>`).join("")}</div>
     <section class="card chart-card"><div class="section-heading"><div><h2>${t("runTrend")}</h2><p>${t("utcBuckets")}</p></div><div class="legend"><span><i class="swatch failures"></i>${t("starts")}</span><span><i class="swatch bans"></i>${t("errors")}</span></div></div>${this._chart(d.trend,true)}</section>
     <section class="card table-card"><div class="section-heading"><h2>${t("topRuns")}</h2><button class="text-button" data-go="inventory">${t("inventory")} ${icon("chevron-right")}</button></div>${this._autoTable(d.items,d.view)}</section>
     <p class="footnote">${t("bursts")}: ≥ ${n(d.threshold)} ${t("perMinute")} · ${t("conflicts")}: ≤ ${n(d.window)} s</p>`+hint;
   }
   _build(){
     if(this._dialog()?.open)this._closeProfile();
-    const t=k=>this.t(this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
+    const t=k=>this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     this.shadowRoot.innerHTML=`
-      <link rel="stylesheet" href="${esc(new URL("panel.css?v=automation6",ASSETS).href)}">
+      <link rel="stylesheet" href="${esc(new URL("panel.css?v=system1",ASSETS).href)}">
       <div class="shell">
         <header class="topbar"><div class="brand"><ha-menu-button></ha-menu-button><img class="brand-icon" src="${esc(new URL("icon.png",ASSETS).href)}" alt="">
           <div><div class="brand-name">HA Vantage Point</div><div class="brand-sub">${esc(t("module"))}</div></div></div>
           <div class="header-actions"><span id="header-status"></span><a class="icon-button settings" href="/config/integrations" title="${esc(t("settings"))}" aria-label="${esc(t("settings"))}">${icon("cog-outline")}</a>
           <button class="icon-button" data-action="refresh" title="${esc(t("refresh"))}" aria-label="${esc(t("refresh"))}">${icon("refresh")}</button></div></header>
         <main class="main">
-          <nav class="modules" aria-label="${esc(t("modules"))}">${[["security","module","shield-outline"],["auto","autoTitle","robot-outline"]].map(([key,title,i])=>`<button data-module="${key}" aria-pressed="${this._auto===(key==="auto")}">${icon(i)}${esc(this.t(title))}</button>`).join("")}</nav>
+          <nav class="modules" aria-label="${esc(t("modules"))}">${[["security","module","shield-outline"],["auto","autoTitle","robot-outline"],["system","sysTitle","server-outline"]].map(([key,title,i])=>`<button data-module="${key}" aria-pressed="${key===(this._system?"system":this._auto?"auto":"security")}">${icon(i)}${esc(this.t(title))}</button>`).join("")}</nav>
           <div class="heading"><div><h1>${esc(t("module"))}</h1><p>${esc(t("subtitle"))}</p></div>
-            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days" ${["inactivity","exceptions"].includes(this._tab)?"hidden":""}>${[1,7,30,90].map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
-          <nav class="tabs" aria-label="${esc(t("module"))}">${(this._auto?AUTO_TABS:TABS).map(k=>`<button data-tab="${k}" class="tab ${k===this._tab?"selected":""}" aria-pressed="${k===this._tab}">${icon(tabIcon[k])}<span>${esc(t(k))}</span></button>`).join("")}</nav>
+            <div class="range-wrap"><label class="sr-only" for="days">${esc(t("period"))}</label><select id="days" ${["integrations","inactivity","exceptions"].includes(this._tab)?"hidden":""}>${[1,7,30,90].map(d=>this._option(String(d),t("d"+d),String(this._days))).join("")}</select><span id="updated" class="muted" aria-live="polite"></span></div></div>
+          <nav class="tabs" aria-label="${esc(t("module"))}">${(this._system?SYSTEM_TABS:this._auto?AUTO_TABS:TABS).map(k=>`<button data-tab="${k}" class="tab ${k===this._tab?"selected":""}" aria-pressed="${k===this._tab}">${icon(tabIcon[k])}<span>${esc(t(k))}</span></button>`).join("")}</nav>
           <div id="filters"></div><div id="message" aria-live="polite"></div><div id="content" aria-busy="false"></div>
         </main>
       </div>
@@ -393,7 +535,7 @@ class VantagePointPanel extends HTMLElement {
   }
   _filters(){
     const t=k=>this.t(k), tab=this._tab;
-    let html=this._auto?this._autoFilters():"";
+    let html=this._system?this._sysFilters():this._auto?this._autoFilters():"";
     if(tab==="events"||tab==="sources"){
       html=`<div class="filters"><label class="search">${icon("magnify")}<input id="search" type="search" maxlength="128" value="${esc(this._query)}" placeholder="${esc(t("search"))}" aria-label="${esc(t("search"))}"></label>
         <label><span>${esc(t("scope"))}</span><select id="scope">${["all","external","local","unknown"].map(k=>this._option(k,k==="external"?t("scope_external"):t(k),this._scope)).join("")}</select></label>
@@ -505,15 +647,22 @@ class VantagePointPanel extends HTMLElement {
     if(["ack","reopen","confirm-delete","confirm-clear","save-rule","restore-rule"].includes(action)){this._manage(button);return;}
     if(button.dataset.module){
       const mode=button.dataset.module==="auto";
-      if(this._auto===mode)return;
+      const system=button.dataset.module==="system";
+      if(this._auto===mode&&this._system===system)return;
+      this._system=system;this._sysFilter="all";
       clearTimeout(this._debounce);this._request++;this._data=null;this._auto=mode;
       this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._review="open";this._scope=this._kind=this._severity="all";
       this._build();this._load();return;
     }
+    if(this._system&&button.dataset.system)return this._selectTab(button.dataset.system,null,button.dataset.filter);
+    if(this._system&&button.dataset.mark){
+      button.disabled=true;
+      return this._load(false,{mark:button.dataset.mark,known:button.dataset.known==="true"});
+    }
     if(this._auto&&AUTO_TABS.includes(button.dataset.go)){
       this._selectTab(button.dataset.go,button.dataset.finding);return;
     }
-    if(tab&&(this._auto?AUTO_TABS:TABS).includes(tab)){this._selectTab(tab);return;}
+    if(tab&&(this._system?SYSTEM_TABS:this._auto?AUTO_TABS:TABS).includes(tab)){this._selectTab(tab);return;}
     if(action==="send-test")return this._testNotification(button);
     if(action==="refresh"||action==="retry")this._load();
     else if(action==="profile")this._openProfile(button.dataset.ip);
@@ -522,9 +671,9 @@ class VantagePointPanel extends HTMLElement {
     else if(action==="all-sources")this._selectTab("sources");
     else if(action==="all-events")this._selectTab("events");
   }
-  _selectTab(tab,finding){if(this._tab===tab)return;
+  _selectTab(tab,finding,filter="all"){if(this._tab===tab)return;this._sysFilter=filter;
     this._review="open";this._finding=["error","burst","conflict"].includes(finding)?finding:"all";
-    if(this._auto){this.shadowRoot.querySelector("#days").hidden=["inactivity","exceptions"].includes(tab);this._order="starts";}clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query="";this._scope="all";this._kind="all";this._severity="all";
+    if(this._auto||this._system){this.shadowRoot.querySelector("#days").hidden=["integrations","inactivity","exceptions"].includes(tab);this._order="starts";}clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query="";this._scope="all";this._kind="all";this._severity="all";
     for(const b of this.shadowRoot.querySelectorAll("[data-tab]")){b.classList.toggle("selected",b.dataset.tab===tab);b.setAttribute("aria-pressed",String(b.dataset.tab===tab));}
     this._filters();this._data=null;this._content().replaceChildren();this._load();
   }
@@ -539,22 +688,22 @@ class VantagePointPanel extends HTMLElement {
       if(wrap)wrap.hidden=e.target.value!=="limit";
       return;
     }
-    if(!["grouping","days","scope","kind","sort","severity","order","finding","review","idle"].includes(id))return;clearTimeout(this._debounce);this["_"+id]=(["days","idle"].includes(id))?Number(e.target.value):e.target.value;this._page=0;this._load();}
-  async _load(background=false){
+    if(!["sysFilter","grouping","days","scope","kind","sort","severity","order","finding","review","idle"].includes(id))return;clearTimeout(this._debounce);this["_"+id]=(["days","idle"].includes(id))?Number(e.target.value):e.target.value;this._page=0;this._load();}
+  async _load(background=false,review={}){
     if(!this.isConnected||!this._built)return;
     const content=this._content(),message=this.shadowRoot.querySelector("#message"),token=++this._request;
     if(!this._hass?.user?.is_admin){this._loading=false;content.setAttribute("aria-busy","false");this._data=null;content.innerHTML=`<div class="empty card">${esc(this.t("access"))}</div>`;this.shadowRoot.querySelector("#header-status").replaceChildren();this.shadowRoot.querySelector("#updated").replaceChildren();message.replaceChildren();return;}
     this._loading=true;content.setAttribute("aria-busy","true");
-    if(!background)message.innerHTML=`<div class="loading">${esc(this.t(this._auto?"autoLoading":"loading"))}</div>`;
+    if(!background)message.innerHTML=`<div class="loading">${esc(this.t(this._system?"sysLoading":this._auto?"autoLoading":"loading"))}</div>`;
     try{
-      const data=await this._hass.callWS(this._auto?{type:"ha_vantage_point/automation_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,grouped:this._grouping==="grouped",idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
+      const data=await this._hass.callWS(this._system?{type:"ha_vantage_point/system_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,filter:this._sysFilter,...review}:this._auto?{type:"ha_vantage_point/automation_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,grouped:this._grouping==="grouped",idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
       if(token!==this._request||!this.isConnected)return;
       this._data=data;this._page=data.page??this._page;this._render(data);
       message.replaceChildren();
     }catch(error){
       if(token!==this._request||!this.isConnected)return;
       this._data=null;content.replaceChildren();this.shadowRoot.querySelector("#header-status").replaceChildren();this.shadowRoot.querySelector("#updated").replaceChildren();
-      message.innerHTML=`<div class="error card">${esc(this.t(error?.code==="unauthorized"?"access":this._auto?"autoLoadError":"error"))}<button class="button" data-action="retry">${esc(this.t("retry"))}</button></div>`;
+      message.innerHTML=`<div class="error card">${esc(this.t(error?.code==="unauthorized"?"access":this._system?"sysFailed":this._auto?"autoLoadError":"error"))}<button class="button" data-action="retry">${esc(this.t("retry"))}</button></div>`;
     }finally{if(token===this._request){this._loading=false;content.setAttribute("aria-busy","false");}}
   }
   _render(data){
@@ -567,7 +716,8 @@ class VantagePointPanel extends HTMLElement {
       const code=({quiet:"quiet_hours",accepted:"ready",persistent_only:"autoPersistent",no_target:"autoTarget",failed:"autoFailed",partial:"autoPartial"})[status]||status;
       this.shadowRoot.querySelector("#auto-delivery").innerHTML=this._pill(["failed","partial","no_target"].includes(status)?"delivery_error":code,this.t(code));
     }
-    if(this._auto)html=this._automation(data);
+    if(this._system)html=this._systemView(data);
+    else if(this._auto)html=this._automation(data);
     else if(data.view==="overview")html=this._overview(data);
     else if(data.view==="events")html=`<section class="card table-card">${this._eventTable(data.items)}${this._pagination(data)}</section>`;
     else if(data.view==="sources")html=`<section class="card table-card">${this._sourceTable(data.items)}${this._pagination(data)}</section>`;
@@ -589,7 +739,7 @@ class VantagePointPanel extends HTMLElement {
     ${this._status(s)}<p class="footnote">${esc(t("dataNote"))}</p>`;
   }
   _chart(trend,auto=false){
-    const metric=k=>this.t(auto?({failures:"starts",bans:"errors",emptyTrend:"noStarts"}[k]||k):k);
+    const metric=k=>this.t(this._system?({failures:"sysError",bans:"critical",emptyTrend:"sysEmpty"}[k]||k):auto?({failures:"starts",bans:"errors",emptyTrend:"noStarts"}[k]||k):k);
     if(auto)trend={...trend,buckets:trend.buckets.map(r=>({...r,failures:r.starts,bans:r.errors}))};
     const rows=trend?.buckets||[];if(!rows.length||!rows.some(r=>r.failures||r.bans))return `<div class="empty chart-empty">${icon("chart-bar")}${esc(metric("emptyTrend"))}</div>`;
     const peak=Math.max(1,...rows.map(r=>Math.max(number(r.failures)||0,number(r.bans)||0)));
@@ -642,7 +792,7 @@ class VantagePointPanel extends HTMLElement {
   async _openProfile(ip){
     if(!ip||!this._hass?.user?.is_admin)return;
     const dialog=this._dialog(),container=this.shadowRoot.querySelector("#profile-content"),token=++this._profileRequest;
-    this.shadowRoot.querySelector("#profile-title").textContent=ip;container.innerHTML=`<div class="empty">${esc(this.t(this._auto?"autoLoading":"loading"))}</div>`;
+    this.shadowRoot.querySelector("#profile-title").textContent=ip;container.innerHTML=`<div class="empty">${esc(this.t(this._system?"sysLoading":this._auto?"autoLoading":"loading"))}</div>`;
     if(!dialog.open)dialog.showModal();
     try{
       const d=await this._hass.callWS({type:COMMAND,view:"profile",days:this._days,ip});

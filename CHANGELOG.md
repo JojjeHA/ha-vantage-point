@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add the administrator System Monitor dashboard, grouped error history, known labels, observed integration recovery and a Core version timeline. See [System Monitor](docs/SYSTEM_MONITOR.md).
+
 ## 0.1.0b1
 
 First public beta of HA Vantage Point for Home Assistant Core 2026.3.0 or later.

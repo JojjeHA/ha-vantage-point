@@ -8,7 +8,7 @@ from .automation_data import error_entity
 from .checkpoint_charlie import LOGGER, parse
 from .const import COUNTERS
 from .security_history import QUEUE_LIMIT
-from .system_monitor import is_error
+from .system_monitor import is_error, log_event
 
 
 class Monitor(logging.Handler):
@@ -17,6 +17,8 @@ class Monitor(logging.Handler):
         self.counts = dict.fromkeys(COUNTERS, 0)
         self.pending = deque(maxlen=QUEUE_LIMIT)
         self.dropped = 0
+        self.system_events = deque(maxlen=QUEUE_LIMIT)
+        self.system_dropped = 0
         self.auto_errors = deque(maxlen=QUEUE_LIMIT)
         self.auto_dropped = 0
         self.security_stats = {}
@@ -68,6 +70,17 @@ class Monitor(logging.Handler):
             self.auto_dropped = 0
             return result
 
+    def system_batch(self, retry=None):
+        with self.lock:
+            if retry is not None:
+                rows = retry + list(self.system_events)
+                self.system_dropped += max(0, len(rows) - QUEUE_LIMIT)
+                self.system_events = deque(rows[-QUEUE_LIMIT:], maxlen=QUEUE_LIMIT)
+                return None
+            rows = list(self.system_events)
+            self.system_events.clear()
+            return rows
+
     def emit(self, record):
         if record.name == LOGGER and record.levelno == logging.WARNING:
             try:
@@ -85,7 +98,11 @@ class Monitor(logging.Handler):
                         self.dropped += 1
                     self.pending.append(event)
         elif is_error(record):
-            self.increment("errors")
+            with self.lock:
+                self.counts["errors"] += 1
+                if len(self.system_events) == QUEUE_LIMIT:
+                    self.system_dropped += 1
+                self.system_events.append(log_event(record))
             if key := error_entity(record):
                 with self.lock:
                     if len(self.auto_errors) == QUEUE_LIMIT:

@@ -3,7 +3,10 @@
 import asyncio
 import logging
 import sqlite3
+from time import time
 
+from homeassistant.const import __version__
+from homeassistant.core import CoreState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
@@ -24,6 +27,8 @@ from .monitor import Monitor
 from .notification_sounds import SoundSettings
 from .security_alerts import AlertSettings, AlertWorker
 from .security_history import DB_NAME, SecurityHistory
+from .system_monitor import DB_NAME as SYSTEM_DB
+from .system_monitor import SystemHistory, event, sample
 from .watchdog import hooks_ready
 
 _LOGGER = logging.getLogger(__name__)
@@ -35,6 +40,8 @@ class Runtime:
         self.store = store
         self.monitor = Monitor(saved)
         self.automations = AutomationMonitor(hass, self.monitor, options)
+        self.system = SystemHistory(hass.config.path(".storage", SYSTEM_DB))
+        self.system_failed = False
         self.saved = self.monitor.snapshot()
         self.history = SecurityHistory(hass.config.path(".storage", DB_NAME))
         self.lock = asyncio.Lock()
@@ -74,7 +81,16 @@ class Runtime:
     @classmethod
     async def async_create(cls, hass, options):
         store = Store(hass, 1, DOMAIN, atomic_writes=True)
-        return cls(hass, store, await store.async_load(), options)
+        runtime = cls(hass, store, await store.async_load(), options)
+        phase = (
+            "startup"
+            if hass.state in (CoreState.not_running, CoreState.starting)
+            else "attached"
+        )
+        runtime.monitor.system_events.append(
+            event(time(), "session", __version__, phase)
+        )
+        return runtime
 
     async def _flush_history(self):
         batch = self.monitor.take_pending()
@@ -97,9 +113,45 @@ class Runtime:
         self.history_failed = False
         return True
 
+    async def _flush_system(self, query=None):
+        batch = self.monitor.system_batch()
+        try:
+            states = (
+                sample(self.hass.config_entries) if self.hass.config_entries else None
+            )
+            result = await self.hass.async_add_executor_job(
+                self.system.sync, batch, states, time(), query
+            )
+        except asyncio.CancelledError:
+            self.monitor.system_batch(batch)
+            raise
+        except Exception as err:
+            self.monitor.system_batch(batch)
+            if not self.system_failed:
+                _LOGGER.error("System Monitor update failed, will retry")
+            self.system_failed = True
+            if query is not None:
+                raise HomeAssistantError("System history unavailable") from err
+            return None
+        self.system_failed = False
+        if result is not None:
+            result["dropped"] = self.monitor.system_dropped
+            result["status"] = {
+                "logging_ok": self.monitor in logging.getLogger().handlers,
+                "history_ok": True,
+            }
+        return result
+
+    async def async_system(self, query):
+        async with self.lock:
+            if not self.active:
+                raise HomeAssistantError("Not loaded")
+            return await self._flush_system(query)
+
     async def _persist(self):
         history_ok = await self._flush_history()
         await self.automations.flush(close=not self.active)
+        await self._flush_system()
         data = self.monitor.snapshot()
         if data != self.saved:
             await self.store.async_save(data)

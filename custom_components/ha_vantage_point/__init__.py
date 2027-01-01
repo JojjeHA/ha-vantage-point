@@ -18,6 +18,8 @@ from .const import DOMAIN
 from .dashboard import async_setup_dashboard, register_panel, remove_panel
 from .runtime import Runtime
 from .security_history import DB_NAME, REPORT_LIMIT, RETENTION_DAYS, SecurityHistory
+from .system_monitor import DB_NAME as SYSTEM_DB
+from .system_monitor import SystemHistory
 
 PLATFORMS = [Platform.SENSOR]
 HISTORY_ACTION = "security_history"
@@ -112,3 +114,6 @@ async def async_remove_entry(hass, entry):
     await hass.async_add_executor_job(history.remove)
     activity = AutomationHistory(hass.config.path(".storage", AUTO_DB))
     await hass.async_add_executor_job(activity.remove)
+    await hass.async_add_executor_job(
+        SystemHistory(hass.config.path(".storage", SYSTEM_DB)).remove
+    )

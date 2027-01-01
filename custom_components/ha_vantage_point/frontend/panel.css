@@ -233,3 +233,10 @@ dd {margin:0;font-size:13px;font-weight:550;overflow-wrap:anywhere}
 .repeat-count {display:inline-block;padding:3px 9px;border-radius:12px;background:var(--vp-accent-soft);color:var(--vp-accent);margin-top:5px}
 .auto-table .review-cell .text-button {display:block;text-align:left;white-space:normal}
 .rule-state {margin:4px 0;padding:7px 10px;border-left:3px solid var(--vp-accent);background:var(--vp-accent-soft);color:var(--vp-accent);border-radius:5px;font-size:12px}
+
+/* Keep module names readable on narrow panels. */
+@media(max-width:600px){
+  .modules button {min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+  .auto-banner {flex-wrap:wrap}
+  .auto-metric .metric-label {overflow-wrap:anywhere}
+}

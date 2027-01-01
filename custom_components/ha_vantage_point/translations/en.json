@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "description": "Start local monitoring. For up to 90 days, HA Vantage Point stores up to 50,000 security events with IP addresses and redacted route and client labels, plus up to 100,000 automation observations with entity IDs and timestamps. Counters, last starts and settings can persist longer. External IP lookups and notifications are off by default."
+        "description": "Start local monitoring. For up to 90 days, HA Vantage Point stores up to 50,000 security events with IP addresses and redacted route and client labels, plus up to 100,000 automation observations with entity IDs and timestamps. Up to 50,000 system events with source labels, status and Core versions are kept for up to 90 days. Counters, known labels, last starts and settings can persist longer. External IP lookups and notifications are off by default."
       }
     },
     "abort": {
