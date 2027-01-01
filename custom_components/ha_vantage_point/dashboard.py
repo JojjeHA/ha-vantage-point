@@ -320,7 +320,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=system3",
+                "module_url": f"{ASSET_PATH}/panel.js?v=logo1",
                 "embed_iframe": False,
                 "trust_external": False,
             }

@@ -134,7 +134,7 @@ const TEXT = {
 ,
     autoFailed:"Last delivery failed", autoPartial:"Partial delivery",autoPersistent:"Persistent notification only",autoTarget:"No destination",
     autoNotice:"Automation notifications",autoLevel:"Test sound",autoNoticeOff:"Enable Automation notifications under Configure first.",autoNoticeConfirm:"Send an Automation Monitor test to the saved destinations? A notify group reaches all members.",
-    testButton:"Send test notification", testLevel:"Simulated risk level", testConfirm:"Send a test to your saved destinations? Listen on the receiving phone, not in this browser. A critical iOS sound may override mute and Focus.",
+    testButton:"Send test notification", testLevel:"Simulated risk level", testConfirm:"Send a test to your saved destinations? Listen on the receiving phone, not in this browser.", criticalWarning:"A critical iOS sound may override mute and Focus.",
     test_pending:"Sending test…", test_accepted:"Home Assistant accepted the test. Check your device.", test_persistent_only:"Only the persistent Home Assistant notification was sent.",
     test_disabled:"Enable alert delivery first.", test_quiet:"Quiet hours. Test skipped. Nothing queued.", test_no_target:"Configure a notification destination first.",
     test_failed:"Test failed. Check your notification settings.", test_partial:"One destination failed. Check the phone and Home Assistant notifications.", test_wait:"Wait a few seconds before testing again.",
@@ -306,7 +306,7 @@ const TEXT = {
 ,
     autoFailed:"Senaste leverans misslyckades",autoPartial:"Delvis levererad",autoPersistent:"Endast beständig notis",autoTarget:"Mottagare saknas",
     autoNotice:"Automationsnotiser",autoLevel:"Testljud",autoNoticeOff:"Aktivera automationsnotiser under Konfigurera först.",autoNoticeConfirm:"Skicka en testnotis från Automation Monitor till sparade mottagare? Alla i en notisgrupp får testet.",
-    testButton:"Skicka testnotis", testLevel:"Simulerad risknivå", testConfirm:"Skicka en testnotis till dina sparade mottagare? Ljudet hörs på mottagarens telefon, inte i webbläsaren. Kritiskt iOS-ljud kan åsidosätta tyst läge och Fokus.",
+    testButton:"Skicka testnotis", testLevel:"Simulerad risknivå", testConfirm:"Skicka en testnotis till dina sparade mottagare? Ljudet hörs på mottagarens telefon, inte i webbläsaren.", criticalWarning:"Kritiskt iOS-ljud kan åsidosätta tyst läge och Fokus.",
     test_pending:"Skickar test…", test_accepted:"Home Assistant tog emot testet. Kontrollera din enhet.", test_persistent_only:"Endast den beständiga Home Assistant-notisen skickades.",
     test_disabled:"Aktivera notifieringar först.", test_quiet:"Tysta timmar. Testet avbröts och sparas inte till senare.", test_no_target:"Ange först en mottagare för notifieringar.",
     test_failed:"Testet misslyckades. Kontrollera notifieringsinställningarna.", test_partial:"En leverans misslyckades. Kontrollera telefonen och Home Assistant.", test_wait:"Vänta några sekunder innan du testar igen.",
@@ -565,10 +565,13 @@ class VantagePointPanel extends HTMLElement {
   _build(){
     if(this._dialog()?.open)this._closeProfile();
     const t=k=>this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
-    this.shadowRoot.innerHTML=`
-      <link rel="stylesheet" href="${esc(new URL("panel.css?v=system3",ASSETS).href)}">
+    // Keep the loaded stylesheet attached while rebuilding module content.
+    if(!this._built){
+      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=system3",ASSETS).href)}"><div id="panel-view"></div>`;
+    }
+    this.shadowRoot.querySelector("#panel-view").innerHTML=`
       <div class="shell">
-        <header class="topbar"><div class="brand"><ha-menu-button></ha-menu-button><img class="brand-icon" src="${esc(new URL("icon.png",ASSETS).href)}" alt="">
+        <header class="topbar"><div class="brand"><ha-menu-button></ha-menu-button><img class="brand-icon" width="39" height="39" src="${esc(new URL("icon.png",ASSETS).href)}" alt="">
           <div><div class="brand-name">HA Vantage Point</div><div class="brand-sub">${esc(t("module"))}</div></div></div>
           <div class="header-actions"><span id="header-status"></span><a class="icon-button settings" href="/config/integrations" title="${esc(t("settings"))}" aria-label="${esc(t("settings"))}">${icon("cog-outline")}</a>
           <button class="icon-button" data-action="refresh" title="${esc(t("refresh"))}" aria-label="${esc(t("refresh"))}">${icon("refresh")}</button></div></header>
@@ -606,7 +609,9 @@ class VantagePointPanel extends HTMLElement {
   async _testNotification(button){
     if (!this._hass?.user?.is_admin || button.disabled || (!(this._system&&this._tab==="overview")&&!["alerts","activity"].includes(this._tab))) return;
     const severity = this.shadowRoot.querySelector("#test-level").value;
-    if (!window.confirm(this.t(this._system?"sysConfirm":this._auto?"autoNoticeConfirm":"testConfirm"))) return;
+    const prompt=this.t(this._system?"sysConfirm":this._auto?"autoNoticeConfirm":"testConfirm");
+    const warn=!this._system&&!this._auto&&severity==="critical";
+    if (!window.confirm(warn?prompt+" "+this.t("criticalWarning"):prompt)) return;
     const output = this.shadowRoot.querySelector("#test-result");
     button.disabled = true;
     output.textContent = this.t("test_pending");
