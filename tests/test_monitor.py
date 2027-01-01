@@ -1253,3 +1253,41 @@ def test_system_sampling():
     assert sysmon.sample(manager) == {"demo": "reauth"}
     manager.flow.async_progress = lambda: []
     assert sysmon.sample(manager) == {"demo": "setup_retry"}
+
+
+def test_overview_unique_automation_counts(tmp_path):
+    mod = _automation_data()
+    now = 10000000
+    db = mod.AutomationHistory(tmp_path / "cards.db")
+    a, b, c = "automation.a", "automation.b", "automation.c"
+    inventory = {a: ("Same", "on"), b: ("Same", "on")}
+    rows = []
+
+    def add(key, kind, other=None, age=1):
+        rows.append((str(len(rows)), now - age, key, kind, other, None, None))
+
+    for _ in range(7):
+        add(a, "burst")
+        add(a, "start")
+    add(b, "start")
+    add(a, "error", age=2 * mod.DAY)
+    add(c, "error", age=2 * mod.DAY)
+    add(a, "conflict", b)
+    add(b, "conflict", a)
+    add(a, "conflict", c, age=2 * mod.DAY)
+    db.write(rows, set(inventory), set(), now)
+    db.manage("ack", "0")
+
+    def overview(days):
+        return db.report(inventory, {"view": "activity", "days": days}, now)["summary"]
+
+    day = overview(1)
+    assert (day["starts"], day["bursts"], day["conflicts"]) == (8, 7, 2)
+    assert day["unique_automations"] == dict(starts=2, errors=0, bursts=1, conflicts=2)
+    assert overview(7)["unique_automations"] == dict(
+        starts=2, errors=2, bursts=1, conflicts=3
+    )
+    empty = db.report(inventory, {"view": "activity", "days": 1}, now + 2 * mod.DAY)
+    assert empty["summary"]["unique_automations"] == dict(
+        starts=0, errors=0, bursts=0, conflicts=0
+    )

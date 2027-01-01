@@ -4,6 +4,8 @@
 
 The module starts observing when the integration loads. It observes automations without disabling or editing them. No external API or Recorder configuration is required. The existing Automation starts sensor continues counting all observed starts, including manual and excluded runs. Older aggregate totals cannot be split retrospectively by automation.
 
+Each overview card shows the number of events and, below it, the number of distinct automation entity IDs in the selected period. Seven loop warnings from one automation can therefore appear as **7** and **1 automation**. One conflict counts as one event and includes both participants. Acknowledged observations and retained history for removed automations still count. Choose **Review → All** in Findings to see historical records.
+
 | View | What to check |
 | --- | --- |
 | Overview | Enabled and loaded automation counts, starts, logged execution errors, suspected loops and conflicts. Select a metric to inspect the matching records. The chart uses UTC intervals for the past 24 hours or 7, 30 or 90 days. |

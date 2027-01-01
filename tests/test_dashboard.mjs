@@ -99,6 +99,18 @@ assert.equal(ui._tab,"activity");
 assert.match(root.innerHTML,/Automation Monitor/);
 const auto={view:"activity",summary:{enabled:10,total:12,starts:5,errors:1,idle30:0,idle90:0,conflicts:1,bursts:0},items:[{name:"<script>",entity:"automation.demo",state:"on",starts:5}],trend:{bucket_seconds:86400,buckets:[{time_utc:event.time_utc,starts:5,errors:1}]}};
 const markup=ui._automation(auto);
+assert.doesNotMatch(markup,/undefined automations/);
+const overviewCounts={...auto,summary:{...auto.summary,bursts:7,conflicts:1,errors:0,
+    unique_automations:{starts:3,errors:0,bursts:1,conflicts:2}}};
+const countsHtml=ui._automation(overviewCounts);
+assert.match(countsHtml,/3 automations</);
+assert.match(countsHtml,/0 automations</);
+assert.match(countsHtml,/>7<\/strong><span[^>]*>1 automation</);
+assert.match(countsHtml,/2 automations</);
+ui._lang="sv";
+assert.match(ui._automation(overviewCounts),/2 automationer</);
+assert.match(ui._automation(overviewCounts),/1 automation</);
+ui._lang="en";
 assert.match(markup,/Automation activity/);
 assert.match(markup,/&lt;script&gt;/);
 assert.ok(!markup.includes("Authentication failures"));

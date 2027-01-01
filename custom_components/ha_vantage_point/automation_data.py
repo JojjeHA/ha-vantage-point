@@ -443,6 +443,27 @@ class AutomationHistory:
                 k: sum(r[k] for r in counts.values())
                 for k in ("starts", "errors", "bursts", "conflicts")
             }
+            if view == "activity":
+                # Totals count events. The subtitle counts distinct participants
+                # across the entire period, including historical entity IDs.
+                unique = {
+                    k: sum(r[k] > 0 for r in counts.values())
+                    for k in ("starts", "errors", "bursts")
+                }
+                participants = {key for key, r in counts.items() if r["conflicts"]}
+                if participants:
+                    participants.update(
+                        r[0]
+                        for r in db.execute(
+                            """SELECT DISTINCT other FROM activity
+                            WHERE kind='conflict' AND ts BETWEEN ? AND ? AND other IS NOT NULL""",
+                            (start, now),
+                        )
+                    )
+                summary["unique_automations"] = {
+                    **unique,
+                    "conflicts": len(participants),
+                }
             summary.update(
                 total=len(items),
                 enabled=sum(r["state"] == "on" for r in items),

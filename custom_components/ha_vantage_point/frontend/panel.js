@@ -497,10 +497,16 @@ class VantagePointPanel extends HTMLElement {
       const help=d.view==="exceptions"?"exceptionsHelp":d.view==="inactivity"?"idleHelp":d.view==="findings"?"findingHelp":"inventoryHelp";
       return warning+`<section class="card table-card"><div class="section-heading"><div><h2>${t(d.view)}</h2><p>${t(help)}</p></div></div>${this._autoTable(d.items,d.view)}${this._pagination(d)}</section>`+hint;
     }
+    const subtitle=k=>{
+      const count=s.unique_automations?.[k];
+      if(!Number.isInteger(count))return "";
+      const label=this.t(count===1?"automation":"inventory").toLowerCase();
+      return `<span class="metric-label" style="grid-column:1/-1">${n(count)} ${esc(label)}</span>`;
+    };
     const cells=[["starts","play-circle-outline","inventory"],["errors","alert-circle-outline","findings"],["bursts","repeat","findings"],["conflicts","swap-horizontal","findings"]];
     return warning+`<section class="card auto-banner"><div>${icon("robot-outline")}<strong>${n(s.enabled)} / ${n(s.total)} ${t("enabledNow")}</strong></div>
     <button class="text-button" data-go="inactivity">${t("inactivity")} · 30 d: ${n(s.idle30)} · 90 d: ${n(s.idle90)} ${icon("chevron-right")}</button></section>
-    <div class="metrics">${cells.map(([k,i,tab])=>`<button class="card metric auto-metric" data-go="${tab}" data-finding="${k.slice(0,-1)}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(k)}</span><strong>${n(s[k])}</strong></button>`).join("")}</div>
+    <div class="metrics">${cells.map(([k,i,tab])=>`<button class="card metric auto-metric" data-go="${tab}" data-finding="${k.slice(0,-1)}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(k)}</span><strong>${n(s[k])}</strong>${subtitle(k)}</button>`).join("")}</div>
     <section class="card chart-card"><div class="section-heading"><div><h2>${t("runTrend")}</h2><p>${t("utcBuckets")}</p></div><div class="legend"><span><i class="swatch failures"></i>${t("starts")}</span><span><i class="swatch bans"></i>${t("errors")}</span></div></div>${this._chart(d.trend,true)}</section>
     <section class="card table-card"><div class="section-heading"><h2>${t("topRuns")}</h2><button class="text-button" data-go="inventory">${t("inventory")} ${icon("chevron-right")}</button></div>${this._autoTable(d.items,d.view)}</section>
     <p class="footnote">${t("bursts")}: ≥ ${n(d.threshold)} ${t("perMinute")} · ${t("conflicts")}: ≤ ${n(d.window)} s</p>`+hint;
