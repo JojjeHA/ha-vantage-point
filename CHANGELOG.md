@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Cerberus Core with independent health checks, bounded local history, retention estimates and 14 new sensors. See [Watchdog](docs/WATCHDOG.md).
+
 - Add System Monitor notification thresholds, startup delay, temporary and permanent mutes, recovery notices, issue duration, recovery counts, log classification hints and individual occurrence review.
 
 - Add the administrator System Monitor dashboard, grouped error history, known labels, observed integration recovery and a Core version timeline. See [System Monitor](docs/SYSTEM_MONITOR.md).

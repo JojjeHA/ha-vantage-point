@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from .pruning import record_pruning
+
 DB_NAME = "ha_vantage_point_automations.db"
 DAY = 86400
 LIMIT = 100000
@@ -223,16 +225,18 @@ class AutomationHistory:
             else:
                 db.execute("DELETE FROM notices")
             db.executemany("INSERT OR IGNORE INTO activity VALUES(?,?,?,?,?,?,?)", rows)
-            db.execute("DELETE FROM activity WHERE ts<?", (now - 90 * DAY,))
+            age = db.execute("DELETE FROM activity WHERE ts<?", (now - 90 * DAY,))
             cutoff = db.execute(
                 "SELECT ts FROM activity ORDER BY ts DESC LIMIT 1 OFFSET ?", (LIMIT,)
             ).fetchone()
+            cap = 0
             if cutoff:
-                db.execute(
+                cap = db.execute(
                     "DELETE FROM activity WHERE rowid IN (SELECT rowid FROM activity ORDER BY ts DESC, rowid DESC LIMIT -1 OFFSET ?)",
                     (LIMIT,),
-                )
+                ).rowcount
                 db.execute("INSERT OR REPLACE INTO limits VALUES(1,?)", cutoff)
+            record_pruning(db, age.rowcount, cap)
             last = {r[2]: r[1] for r in rows if r[3] == "start"}
             old = {
                 key: secs

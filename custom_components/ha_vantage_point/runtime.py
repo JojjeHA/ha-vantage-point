@@ -16,6 +16,7 @@ from .abuseipdb import AbuseIPDB
 from .alert_delivery import AlertDelivery
 from .automation_alerts import AutomationAlerts
 from .automation_monitor import AutomationMonitor
+from .cerberus import Cerberus
 from .const import DOMAIN, INTEL_API_KEY, INTEL_DAILY_LIMIT, INTEL_ENABLED
 from .ip_intelligence import (
     DEFAULT_DAILY_LIMIT,
@@ -40,6 +41,7 @@ class Runtime:
         self.hass = hass
         self.store = store
         self.monitor = Monitor(saved)
+        self.cerberus = Cerberus(self)
         self.automations = AutomationMonitor(hass, self.monitor, options)
         self.system = SystemHistory(
             hass.config.path(".storage", SYSTEM_DB), options, time()
@@ -171,8 +173,14 @@ class Runtime:
 
     async def _persist(self, periodic=False):
         history_ok = await self._flush_history()
+        if history_ok:
+            self.cerberus.beat("security", time())
         await self.automations.flush(close=not self.active)
+        if self.automations.healthy:
+            self.cerberus.beat("automation", time())
         await self._flush_system(periodic=periodic)
+        if not self.system_failed:
+            self.cerberus.beat("system", time())
         data = self.monitor.snapshot()
         if data != self.saved:
             await self.store.async_save(data)
@@ -301,6 +309,8 @@ class Runtime:
                         if not task.cancelled():
                             raise
             await self._persist()
+            if self.cerberus.started:
+                await self.cerberus.check(stop=True)
 
     async def async_stop(self, _event):
         await self.async_close()

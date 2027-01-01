@@ -60,6 +60,48 @@
       },
       "alerts_status": {
         "default": "mdi:bell-check"
+      },
+      "cerberus_health": {
+        "default": "mdi:shield-check-outline"
+      },
+      "cerberus_incidents": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "cerberus_critical": {
+        "default": "mdi:alert-octagon-outline"
+      },
+      "cerberus_healthy": {
+        "default": "mdi:heart-pulse"
+      },
+      "cerberus_last_check": {
+        "default": "mdi:clock-check-outline"
+      },
+      "cerberus_uptime": {
+        "default": "mdi:timer-outline"
+      },
+      "cerberus_gaps": {
+        "default": "mdi:timeline-alert-outline"
+      },
+      "cerberus_dropped": {
+        "default": "mdi:playlist-remove"
+      },
+      "cerberus_pending": {
+        "default": "mdi:tray-full"
+      },
+      "cerberus_size": {
+        "default": "mdi:database-outline"
+      },
+      "cerberus_growth": {
+        "default": "mdi:database-arrow-up-outline"
+      },
+      "cerberus_free": {
+        "default": "mdi:harddisk"
+      },
+      "cerberus_failed": {
+        "default": "mdi:bell-alert-outline"
+      },
+      "cerberus_recoveries": {
+        "default": "mdi:check-circle-outline"
       }
     }
   }

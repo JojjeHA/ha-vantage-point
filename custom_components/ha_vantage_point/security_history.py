@@ -16,6 +16,7 @@ from .ip_intelligence import (
     profile_view,
     utc_day,
 )
+from .pruning import record_pruning
 from .security_alerts import MAX_ALERTS, assess, decide
 
 RETENTION_DAYS = 90
@@ -120,15 +121,16 @@ class SecurityHistory:
                 """,
                 records,
             )
-            db.execute(
+            age = db.execute(
                 "DELETE FROM events WHERE ts < ?", (now - self.retention_days * 86400,)
             )
-            db.execute(
+            cap = db.execute(
                 """DELETE FROM events WHERE id IN (
                     SELECT id FROM events ORDER BY ts DESC, id DESC LIMIT -1 OFFSET ?
                 )""",
                 (self.max_events,),
             )
+            record_pruning(db, age.rowcount, cap.rowcount)
             self._prune_profiles(db, now)
             self._prune_alerts(db, now)
             return self._stats(db, now)

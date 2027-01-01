@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import system_alerts as alerts
+from .pruning import record_pruning
 
 DB_NAME = "ha_vantage_point_system.sqlite"
 LIMIT = 50000
@@ -169,11 +170,12 @@ class SystemHistory:
                         "INSERT INTO events VALUES(?,?,?,?,?)",
                         event(now, "state", name, state),
                     )
-            db.execute("DELETE FROM events WHERE ts<?", (now - 90 * 86400,))
-            db.execute(
+            age = db.execute("DELETE FROM events WHERE ts<?", (now - 90 * 86400,))
+            cap = db.execute(
                 "DELETE FROM events WHERE rowid IN (SELECT rowid FROM events ORDER BY ts DESC,rowid DESC LIMIT -1 OFFSET ?)",
                 (LIMIT,),
             )
+            record_pruning(db, age.rowcount, cap.rowcount)
             alerts.collect(db, batch, now, self.opts, self.ready_at)
             db.execute("DELETE FROM muted WHERE expires<=?", (now,))
             if query is None:
