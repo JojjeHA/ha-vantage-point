@@ -4,6 +4,13 @@ const ASSETS = new URL(".", import.meta.url);
 const TABS = ["overview", "events", "sources", "alerts"];
 const AUTO_TABS=["activity","inventory","findings","inactivity","exceptions"];
 const WD_LABELS={
+      notice:["Cerberus notifications","Cerberus-notiser"],confirm:["Send a Cerberus test to all saved destinations?","Skicka en testnotis från Cerberus till alla sparade mottagare?"],
+      off:["Enable Cerberus notifications under Configure first.","Aktivera Cerberus-notiser under Konfigurera först."],
+      muted:["Muted checks","Tystade kontroller"],mute:["Mute","Tysta"],resume:["Resume notifications","Återuppta notiser"],
+      until:["Muted until","Tystad till"],duration:["Mute duration","Tystnadens längd"],
+      changed:["Could not save this change. Refresh the incident list and try again.","Kunde inte spara ändringen. Uppdatera incidentlistan och försök igen."],
+      hour1:["1 hour","1 timme"],hour24:["24 hours","24 timmar"],hour168:["7 days","7 dagar"],
+      explain:["Acknowledge this incident or mute future notifications for this check. Health and history stay visible.","Kvittera incidenten eller tysta kommande notiser för kontrollen. Hälsa och historik visas fortfarande."],
       status:["Status","Status"],
       writers:["History writes","Historikskrivning"],writeOk:["No reported error","Inget rapporterat fel"],
       window:["Losses, failed channels and gaps cover the last 24 hours. Queue depths reflect the latest check.","Förluster, misslyckade kanaler och avbrott gäller de senaste 24 timmarna. Köerna visar senaste kontrollen."],
@@ -616,7 +623,17 @@ class VantagePointPanel extends HTMLElement {
     const table=(headers,rows)=>rows.length?`<div class="table-scroll"><table><thead><tr>${headers.map(h=>`<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:empty("empty");
     const metrics=rows=>`<div class="metrics">${rows.map(([key,val,i,tab])=>`<${tab?'button data-tab="'+tab+'"':'div'} class="card metric wd-metric"><span class="metric-label">${t(key)}</span><strong>${val}</strong><span class="metric-icon">${icon(i)}</span></${tab?"button":"div"}>`).join("")}</div>`;
     const unit=(k,u)=>s[k]==null?"—":n(s[k])+` <small>${u}</small>`;
-    const live=card("activeNow",checks.length?table(["check","level"],checks.map(([k,v])=>[check(k),pill(v)])):empty(d.last_check?"clear":"waiting"));
+    const review=d.view==="incidents", muted=Object.entries(d.muted||{});
+    const control=(k,token,op)=>`<button class="text-button" data-wd="${op}" data-code="${esc(k)}" data-token="${esc(token)}">${t(op)}</button>`;
+    const actions=k=>{
+      const r=d.reviews?.[k];
+      if(!r)return "—";
+      const ack=r.ack?this._pill("active",this.t("handled"))+control(k,r.token,"reopen"):control(k,r.token,"ack");
+      if(d.muted?.[k])return ack+" · "+t("until")+" "+date(d.muted[k].until);
+      return `<div class="wd-actions">${ack}<select aria-label="${t("duration")} · ${esc(k)}">${[1,24,168].map(h=>this._option(String(h),this._wdLabel("hour"+h),"24")).join("")}</select>${control(k,r.token,"mute")}</div>`;
+    };
+    const live=card("activeNow",checks.length?table(review?["check","level","first","review"]:["check","level"],checks.map(([k,v])=>[check(k),pill(v),...(review?[date(d.reviews?.[k]?.since),actions(k)]:[])])):empty(d.last_check?"clear":"waiting"),review?"explain":"");
+    const silenced=muted.length?card("muted",table(["check","until","review"],muted.map(([k,v])=>[check(k),date(v.until),control(k,v.token,"resume")]))):"";
     const banner=`<section class="card auto-banner"><div>${icon("dog-side")} Cerberus ${pill(s.health)}</div><span>${d.last_check?t("last")+" · "+date(d.last_check):t("waiting")}</span></section>`;
     const modules=card("modules",table(["source","health","last","activeNow"],Object.entries(d.modules).map(([k,v])=>[t(k),pill(v),date(d.beats[k]),n(checks.filter(([name])=>name.startsWith(k+".")).length)])));
     const writes=()=>card("writers",table(["source","status"],Object.entries(d.writers||{}).map(([k,v])=>[t(k),this._pill(v==null?"unknown":v?"active":"critical",this._wdLabel(v==null?"unknown":v?"writeOk":"write"))])));
@@ -625,7 +642,7 @@ class VantagePointPanel extends HTMLElement {
       ["uptime",unit("uptime","%"),"pulse","timeline"],["size",unit("size","MB"),"database-outline","storage"]
     ])+modules+live;
     if(d.view==="modules")return modules+writes()+live;
-    if(d.view==="incidents")return live+card("history",d.history_unavailable?empty("missing"):table(["check","peak","first","latest","cleared"],items.map(r=>[check(r.check),pill(r.peak),date(r.first),date(r.last),r.cleared?date(r.cleared):t("unresolved")]))+this._pagination(d),"note");
+    if(d.view==="incidents")return live+silenced+card("history",d.history_unavailable?empty("missing"):table(["check","peak","first","latest","cleared"],items.map(r=>[check(r.check),pill(r.peak),date(r.first),date(r.last),r.cleared?date(r.cleared):t("unresolved")]))+this._pagination(d),"note");
     if(d.view==="storage"){
       const rows=[];
       const add=(name,r)=>rows.push([t(name),r.unavailable?t("unavailable"):`${n(r.records)} / ${n(r.limit)}<progress max="${number(r.limit)||1}" value="${number(r.records)||0}"></progress>`,n(r.per_day),n(r.estimated_days)+" / "+n(r.retention_days),pill(r.forecast),n(r.evidence_days),n(r.suggested_capacity),n(r.removed_age)+" / "+n(r.removed_capacity),n(r.minimum_days)]);
@@ -656,7 +673,7 @@ class VantagePointPanel extends HTMLElement {
     const t=k=>this._wd?this._wdLabel(k):this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     // Keep the loaded stylesheet attached while rebuilding module content.
     if(!this._built){
-      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=stablepanel1",ASSETS).href)}"><div id="panel-view"></div>`;
+      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=wdalerts1",ASSETS).href)}"><div id="panel-view"></div>`;
     }
     this.shadowRoot.querySelector("#panel-view").innerHTML=`
       <div class="shell">
@@ -674,7 +691,8 @@ class VantagePointPanel extends HTMLElement {
       </div>
       <dialog aria-labelledby="profile-title"><div class="dialog-header"><div><div class="small-label">${esc(t("profile"))}</div><h2 id="profile-title"></h2></div><button class="icon-button" data-action="close" aria-label="${esc(t("close"))}">${icon("close")}</button></div><div id="profile-content" class="dialog-content"></div></dialog>`;
     this._built=true;this._setMenu();this._filters();
-    this._dialog().addEventListener("close",()=>{this._profileRequest++;this.shadowRoot.querySelector("#profile-content").replaceChildren();});
+    this._onDialogClose??=()=>{this._profileRequest++;this.shadowRoot.querySelector("#profile-content").replaceChildren();};
+    this._dialog().addEventListener("close",this._onDialogClose);
   }
   _filters(){
     const t=k=>this.t(k), tab=this._tab;
@@ -687,25 +705,26 @@ class VantagePointPanel extends HTMLElement {
     }else if(tab==="alerts"){
       html=`<div class="filters"><label><span>${esc(t("severity"))}</span><select id="severity">${["all","medium","high","critical"].map(k=>this._option(k,t(k),this._severity)).join("")}</select></label></div>`;
     }
-    if(tab==="alerts"||tab==="activity"||(this._system&&tab==="overview")){
-      html+=`<section class="card test-controls">${(this._auto||this._system)?`<strong>${esc(t(this._system?"sysNotice":"autoNotice"))}</strong><span id="auto-delivery"></span>`:""}<label>${esc(t(this._auto||this._system?"autoLevel":"testLevel"))}
-        <select id="test-level">${(this._auto||this._system?["medium","high"]:["medium","high","critical"]).map(k=>this._option(k,t(k),"medium")).join("")}</select></label>
+    if(tab==="alerts"||tab==="activity"||((this._system||this._wd)&&tab==="overview")){
+      html+=`<section class="card test-controls">${(this._auto||this._system||this._wd)?`<strong>${esc(this._wd?this._wdLabel("notice"):t(this._system?"sysNotice":"autoNotice"))}</strong><span id="auto-delivery"></span>`:""}<label>${esc(t(this._auto||this._system||this._wd?"autoLevel":"testLevel"))}
+        <select id="test-level">${(this._auto||this._system||this._wd?["medium","high"]:["medium","high","critical"]).map(k=>this._option(k,t(k),"medium")).join("")}</select></label>
         <button type="button" class="button" data-action="send-test">${icon("bell-outline")}${esc(t("testButton"))}</button>
         <span id="test-result" class="muted" role="status" aria-live="polite"></span></section>`;
     }
     this.shadowRoot.querySelector("#filters").innerHTML=html;
   }
   async _testNotification(button){
-    if (!this._hass?.user?.is_admin || button.disabled || (!(this._system&&this._tab==="overview")&&!["alerts","activity"].includes(this._tab))) return;
+    if (!this._hass?.user?.is_admin || button.disabled || (!((this._system||this._wd)&&this._tab==="overview")&&!["alerts","activity"].includes(this._tab))) return;
     const severity = this.shadowRoot.querySelector("#test-level").value;
-    const prompt=this.t(this._system?"sysConfirm":this._auto?"autoNoticeConfirm":"testConfirm");
-    const warn=!this._system&&!this._auto&&severity==="critical";
+    const prompt=this._wd?this._wdLabel("confirm"):this.t(this._system?"sysConfirm":this._auto?"autoNoticeConfirm":"testConfirm");
+    const warn=!(this._system||this._wd)&&!this._auto&&severity==="critical";
     if (!window.confirm(warn?prompt+" "+this.t("criticalWarning"):prompt)) return;
     const output = this.shadowRoot.querySelector("#test-result");
     button.disabled = true;
     output.textContent = this.t("test_pending");
     try {
-      const response = await this._hass.callWS({type:"ha_vantage_point/test_notification",severity,...(this._system?{system:true}:this._auto?{automation:true}:{})});
+      const response = await this._hass.callWS({type:"ha_vantage_point/test_notification",severity,...(this._wd?{cerberus:true}:this._system?{system:true}:this._auto?{automation:true}:{})});
+      if(this._wd&&response.result==="disabled"){output.textContent=this._wdLabel("off");return;}
       const key = this._system&&response.result==="disabled"?"sysOff":this._auto&&response.result==="disabled"?"autoNoticeOff":"test_" + response.result;
       output.textContent = this.t(Object.hasOwn(TEXT.en,key) ? key : "test_failed");
     } catch {
@@ -790,6 +809,15 @@ class VantagePointPanel extends HTMLElement {
     if(["clear","delete-one","configure","ignore"].includes(action))return this._openRule(button.dataset);
     if(action==="individual"){this._grouping="individual";this._page=0;this._filters();this._load();return;}
     if(["ack","reopen","confirm-delete","confirm-clear","save-rule","restore-rule"].includes(action)){this._manage(button);return;}
+    if(this._wd&&button.dataset.wd){
+      if(button.disabled||!this._hass?.user?.is_admin)return;
+      const {wd:action,code,token}=button.dataset;
+      const hours=action==="mute"?Number(button.parentNode.querySelector("select").value):undefined;
+      button.disabled=true;
+      return this._hass.callWS({type:"ha_vantage_point/cerberus_review",action,code,token,...(hours?{hours}:{})})
+        .then(()=>{if(this._wd&&this._tab==="incidents")this._load();})
+        .catch(()=>{button.disabled=false;if(this._wd)window.alert(this._wdLabel("changed"));});
+    }
     if(button.dataset.module){
       const mode=button.dataset.module==="auto";
       const system=button.dataset.module==="system";
@@ -869,7 +897,7 @@ class VantagePointPanel extends HTMLElement {
     this.shadowRoot.querySelector("#header-status").innerHTML=this._pill((this._auto?!data.dropped:s.logging_ok&&s.history_ok)?"active":"inactive");
     this.shadowRoot.querySelector("#updated").textContent=`${this.t("updated")} ${this.date(data.generated_at,true)}`;
     let html="";
-    if((this._auto&&data.view==="activity")||(this._system&&data.view==="overview")){
+    if((this._auto&&data.view==="activity")||((this._system||this._wd)&&data.view==="overview")){
       const status=data.notification_status||"disabled";
       const code=({quiet:"quiet_hours",accepted:"ready",persistent_only:"autoPersistent",no_target:"autoTarget",failed:"autoFailed",partial:"autoPartial"})[status]||status;
       this.shadowRoot.querySelector("#auto-delivery").innerHTML=this._pill(["failed","partial","no_target"].includes(status)?"delivery_error":code,this.t(code))+(data.ready_at&&status!=="disabled"?` <small>${esc(this.t("sysDelay"))} ${esc(this.date(data.ready_at,true))}</small>`:"");

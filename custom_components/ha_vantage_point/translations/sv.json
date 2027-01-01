@@ -188,7 +188,8 @@
           "automation_monitor": "Automation Monitor",
           "automation_alerts": "Automationsnotiser",
           "system_alerts": "Systemnotiser",
-          "storage": "Lagring och historik"
+          "storage": "Lagring och historik",
+          "cerberus_alerts": "Cerberus-notiser"
         }
       },
       "security_alerts": {
@@ -313,6 +314,17 @@
           "cerberus_rows": "Cerberus – högsta antal poster"
         },
         "description": "Sänkta gränser kan radera äldre poster permanent vid nästa rensning. Säkerhetskopiera först. Den första gränsen som nås gäller. Miniminivån styr Cerberus prognos efter sju dygn och begränsas av varje vald lagringstid. Dagssummor per automation sparas separat i 365 UTC-dagar."
+      },
+      "cerberus_alerts": {
+        "title": "Cerberus-notiser",
+        "data": {
+          "wd_enabled": "Aktivera notiser",
+          "wd_degraded": "Ta även med nedsatt hälsa",
+          "wd_recovery": "Skicka återställningsnotiser",
+          "wd_delay": "Fördröjning efter start (minuter)",
+          "wd_cooldown": "Minsta tid mellan nya larm för samma kontroll (minuter)"
+        },
+        "description": "Varningar och kritiska incidenter använder ljudnivån High. Nedsatt hälsa och återställningar använder Medium. Mottagare och tysta timmar hämtas från säkerhetsnotiser. Inga kritiska ljud. Testa från Cerberus → Översikt."
       }
     },
     "error": {

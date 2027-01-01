@@ -1,5 +1,6 @@
 """Register the local HA panel and its server-enforced admin websocket endpoint."""
 
+import sqlite3
 from pathlib import Path
 
 import voluptuous as vol
@@ -76,6 +77,7 @@ async def websocket_dashboard(hass, connection, msg):
         vol.Required("severity"): vol.In(LEVELS),
         vol.Optional("automation"): bool,
         vol.Optional("system"): bool,
+        vol.Optional("cerberus"): bool,
     }
 )
 @websocket_api.require_admin
@@ -86,7 +88,12 @@ async def websocket_test_notification(hass, connection, msg):
     if runtime is None:
         connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
         return
-    if msg.get("system"):
+    if msg.get("cerberus"):
+        if msg.get("system") or msg.get("automation") or msg["severity"] == "critical":
+            connection.send_error(msg["id"], "invalid_level", "Invalid Cerberus test")
+            return
+        result = await runtime.async_test_notification(msg["severity"], cerberus=True)
+    elif msg.get("system"):
         if msg.get("automation") or msg["severity"] == "critical":
             connection.send_error(msg["id"], "invalid_level", "Invalid system test")
             return
@@ -306,6 +313,30 @@ async def websocket_cerberus(hass, connection, msg):
     )
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cerberus_review",
+        vol.Required("action"): vol.In(("ack", "reopen", "mute", "resume")),
+        vol.Required("code"): vol.All(str, vol.Length(min=1, max=80)),
+        vol.Required("token"): vol.All(str, vol.Match(r"^[0-9a-f]{32}$")),
+        vol.Optional("hours", default=24): vol.In((1, 24, 168)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_cerberus_review(hass, connection, msg):
+    runtime = hass.data.get(DOMAIN)
+    if runtime is None:
+        connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
+        return
+    try:
+        await runtime.cerberus.review(msg)
+    except (ValueError, OSError, sqlite3.Error):
+        connection.send_error(msg["id"], "unavailable", "Refresh incident state")
+        return
+    connection.send_result(msg["id"], {"changed": True})
+
+
 async def async_setup_dashboard(hass):
     """Expose only bundled static frontend assets; no data is served statically."""
     root = Path(__file__).parent
@@ -325,6 +356,7 @@ async def async_setup_dashboard(hass):
     websocket_api.async_register_command(hass, websocket_dashboard)
     websocket_api.async_register_command(hass, websocket_system)
     websocket_api.async_register_command(hass, websocket_cerberus)
+    websocket_api.async_register_command(hass, websocket_cerberus_review)
     websocket_api.async_register_command(hass, websocket_automations)
     websocket_api.async_register_command(hass, websocket_review)
     websocket_api.async_register_command(hass, websocket_rule)
@@ -342,7 +374,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=stablepanel1",
+                "module_url": f"{ASSET_PATH}/panel.js?v=wdalerts1",
                 "embed_iframe": False,
                 "trust_external": False,
             }

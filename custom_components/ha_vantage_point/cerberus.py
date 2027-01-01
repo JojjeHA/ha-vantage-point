@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import time
 
+from . import cerberus_alerts
 from .automation_data import DB_NAME as AUTO_DB
 from .automation_data import LIMIT as AUTO_LIMIT
 from .pruning import record_pruning, storage
@@ -130,6 +131,7 @@ def signals(runtime, beats, now):
     settings = runtime.delivery.settings
     if (
         settings.enabled
+        or runtime.wd_alerts.opts["wd_enabled"]
         or runtime.auto_alerts.enabled
         or runtime.sys_alerts.opts["sys_enabled"]
     ):
@@ -265,6 +267,8 @@ class History:
         self.report = {}
         self.previous = {}
         self.session = True
+        self.reviews = {}
+        self.batch = []
 
     def remove(self):
         for suffix in ("", "-wal", "-shm", "-journal"):
@@ -321,7 +325,7 @@ class History:
         self.sizes = sizes
         self.last_scan = now
 
-    def write(self, now, data, stop=False):
+    def write(self, now, data, stop=False, ready=False):
         self.folder.mkdir(parents=True, exist_ok=True)
         if not self.path.exists():
             self.path.touch(mode=0o600, exist_ok=True)
@@ -438,6 +442,11 @@ class History:
                     if size is not None and old_size and old_size[0] is not None
                     else None
                 )
+            reviews, batch = cerberus_alerts.update(
+                db, flags, now, self.options, ready and not stop
+            )
+        self.reviews = reviews
+        self.batch = batch
         self.session = False
         self.previous = counters
         return values, flags, self.report
@@ -459,6 +468,25 @@ class Cerberus:
         self.pressure = set()
         self.started = False
         self.closed = False
+        self.storage_sent = False
+        self.storage_next = 0
+        self.ready_at = time() + 60 * (options or {}).get("wd_delay", 5)
+        self.reviews = {}
+
+    async def review(self, msg):
+        async with self.lock:
+            if self.closed:
+                raise ValueError
+            code = msg["code"]
+            self.reviews[code] = await self.runtime.hass.async_add_executor_job(
+                cerberus_alerts.change,
+                self.history.path,
+                code,
+                msg["token"],
+                msg["action"],
+                msg["hours"],
+                time(),
+            )
 
     async def check(self, _event=None, *, stop=False):
         if self.closed or (not stop and self.lock.locked()):
@@ -469,6 +497,8 @@ class Cerberus:
             self.closed = stop
             self.started = True
             now = time()
+            ready = False
+            alerts = self.runtime.wd_alerts
             try:
                 data = signals(self.runtime, self.beats, now)
                 # Ignore a single busy sample. Dropped records are evaluated separately.
@@ -479,8 +509,14 @@ class Cerberus:
                 if stop:
                     # Listeners are intentionally detached before unload.
                     data["flags"] = self.flags.copy()
+                ready = (
+                    not stop
+                    and now >= self.ready_at
+                    and not alerts.blocked()
+                    and (alerts.task is None or alerts.task.done())
+                )
                 values, flags, report = await self.runtime.hass.async_add_executor_job(
-                    self.history.write, now, data, stop
+                    self.history.write, now, data, stop, ready
                 )
             except Exception:
                 if "cerberus.storage" not in self.flags:
@@ -488,12 +524,34 @@ class Cerberus:
                         "Cerberus could not complete its local check. Retrying next cycle"
                     )
                 self.flags["cerberus.storage"] = 3
+                # A failed write cannot reserve a notification on disk.
+                if (
+                    ready
+                    and self.runtime.active
+                    and not self.storage_sent
+                    and now >= self.storage_next
+                ):
+                    self.storage_sent = True
+                    self.storage_next = now + alerts.opts["wd_cooldown"] * 60
+                    alerts.task = self.runtime.hass.async_create_background_task(
+                        alerts.dispatch([("cerberus.storage", 3)]),
+                        "Cerberus storage failure",
+                    )
                 return
             self.values = values
             self.flags = flags
             self.report = report
             self.depth = data["depth"]
             self.beat("cerberus", now)
+            self.reviews = dict(self.history.reviews)
+            if ready and self.storage_sent:
+                self.storage_sent = False
+                if alerts.opts["wd_recovery"]:
+                    self.history.batch.append(("cerberus.storage", 0))
+            if self.history.batch and self.runtime.active:
+                alerts.task = self.runtime.hass.async_create_background_task(
+                    alerts.dispatch(self.history.batch), "Cerberus notifications"
+                )
 
     def beat(self, name, now):
         self.beats[name] = now

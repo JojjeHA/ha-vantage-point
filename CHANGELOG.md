@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Cerberus acknowledgements, temporary notification mutes, opt-in incident and recovery summaries, and an administrator test button.
+
 - Add six read-only administrator views for [Cerberus](docs/WATCHDOG.md). Show years on the Automation Monitor annual chart, tooltips and exact values.
 
 - Configure detail retention by age and row count. Cerberus separates capacity estimates from incidents and waits seven days before raising forecast alerts.
