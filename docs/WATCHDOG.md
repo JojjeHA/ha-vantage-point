@@ -19,7 +19,21 @@ Open **HA Vantage Point → Cerberus**. The panel refreshes every minute while v
 
 **Incidents** and **Timeline** support 24 hours, 7, 30 and 90 days. The selected period and retained samples limit what is visible. The first and last intervals may be partial. A check can begin before the selected period. A gap can hide state changes. A missing recovery record alone does not establish that a problem is still active. Use the live list for current status. Historical capacity incidents from older versions may remain after the health policy changes.
 
-The dashboard is read-only. Notification settings for the other modules remain unchanged. Cerberus alerts, incident actions, self-tests and recovery are separate future work.
+### Reviewing incidents
+
+In **Incidents → Active incidents**, choose **Acknowledge** to silence that occurrence, including its recovery. **Reopen** restores eligibility without resending the same reserved notice. A higher severity clears acknowledgement. A new occurrence after recovery has a new identifier. Refresh stale tabs before acting. Controls require an administrator and a successfully recorded check.
+
+**Mute** suppresses notifications for that check for 1 hour, 24 hours or 7 days, including recurrences and escalations. Use **Muted checks → Resume notifications** to end a mute early. These actions persist across reloads. They leave monitoring, sensor states and the historical timeline intact. They cannot recall a notification already in progress.
+
+## Cerberus notifications
+
+1. Save a destination, quiet hours and language in **Configure → Security alerts**. Security delivery can remain off.
+2. Open **Configure → Cerberus notifications**. Enable delivery. By default, warnings and critical incidents use High. Optional degraded notices and recovery messages use Medium. Mixed summaries use the highest applicable sound. Cerberus never requests critical audio or bypasses quiet hours.
+3. Save and open **Cerberus → Overview**. Choose Medium or High and press **Send test notification**. Confirm to reach every saved destination. Listen on the receiving phone. Quiet hours also block tests. The startup delay applies only to automatic notices.
+
+Automatic delivery is off by default. Checks run about once per minute. A five-minute startup delay and a 30-minute per-check recurrence interval are configurable. New checks are grouped into one message per cycle. A higher severity can trigger another message. A continuing incident does not repeat every interval. Only still-active problems qualify after quiet hours, startup delay or cooldown. Short-lived events may be visible only in history. Optional recovery messages follow a reserved alert and describe a cleared check. They do not perform a repair.
+
+Delivery is reserved before dispatch. Failed or interrupted calls are not automatically retried, and a recovery can arrive even if the original notice was missed. Cerberus notification-channel failures remain visible without recursively notifying. If its own history write fails, Cerberus uses in-memory suppression until recovery or restart. Home Assistant must be running to send alerts. An external monitor is needed for complete outages.
 
 ## Check the result
 

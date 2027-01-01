@@ -2,7 +2,7 @@
 
 [← HA Vantage Point](../README.md)
 
-Configure [security alerts](CHECKPOINT_CHARLIE.md#security-alerts), [automation notifications](AUTOMATION_MONITOR.md#automation-notifications) and [system notifications](SYSTEM_MONITOR.md#system-notifications) separately. All three modules use the same destinations, quiet hours and language. The preview instructions below apply to Checkpoint Charlie.
+Configure [security alerts](CHECKPOINT_CHARLIE.md#security-alerts), [automation notifications](AUTOMATION_MONITOR.md#automation-notifications), [system notifications](SYSTEM_MONITOR.md#system-notifications) and [Cerberus notifications](WATCHDOG.md#cerberus-notifications) separately. All four modules use the same destinations, quiet hours and language. The preview instructions below apply to Checkpoint Charlie.
 
 1. Open **Settings → Devices & services → HA Vantage Point → Configure → Security alerts**. Enable delivery and choose a destination. For a YAML notify group such as `notify.household`, enter the action name in **Optional legacy notify action** and leave **Optional notify entity** empty. Verify the group forwards Companion App data. Changing the action resets audio mode to standard.
 2. Open **Configure → Notification sounds**. Standard mode preserves existing behavior and supports notify entities. The iOS and Android options require a compatible legacy notify action. One platform applies to the whole destination. For mixed groups use standard mode or separate automations.

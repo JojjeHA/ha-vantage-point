@@ -22,4 +22,4 @@ Implemented: error groups, first observations, known labels, config entry state 
 
 ## Watchdog and shared UI
 
-Implemented: local heartbeat, storage, retention estimates, queue checks, notification destination checks, passive IP Intelligence status and estimated coverage. The Cerberus dashboard includes current and historical incidents. Planned: incident review actions, alerts, exceptions, bounded recovery, self-tests and diagnostic export. Independent outage detection requires an external monitor.
+Implemented: local heartbeat, storage, retention estimates, queue checks, notification destination checks, passive IP Intelligence status and estimated coverage. The Cerberus dashboard includes current and historical incidents. Administrators can acknowledge incidents, mute checks temporarily and enable incident and recovery notifications. Planned: bounded recovery, self-tests and diagnostic export. Independent outage detection requires an external monitor.

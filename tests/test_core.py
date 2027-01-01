@@ -360,6 +360,7 @@ def test_security_alert_options():
                 "automation_monitor",
                 "automation_alerts",
                 "system_alerts",
+                "cerberus_alerts",
                 "storage",
                 "risk_thresholds",
             }
@@ -375,6 +376,11 @@ def test_security_alert_options():
                 saved["automation_rows"] == 500000
                 and saved["abuseipdb_api_key"] == "existing-secret"
             )
+            wd_form = await flow.async_step_cerberus_alerts()
+            wd = wd_form["data_schema"]({})
+            assert not wd["wd_enabled"]
+            wd["wd_enabled"] = True
+            assert (await flow.async_step_cerberus_alerts(wd))["data"]["wd_delay"] == 5
             sys_form = await flow.async_step_system_alerts()
             config = sys_form["data_schema"]({})
             assert not config["sys_enabled"]
@@ -1265,5 +1271,96 @@ def test_system_delivery(tmp_path):
         assert "Testnotis" in phones[-1]["message"]
         await runtime.async_close()
         await hass.async_block_till_done()
+
+    asyncio.run(exercise())
+
+
+def test_cerberus_delivery(tmp_path):
+    from datetime import time
+
+    from custom_components.ha_vantage_point.dashboard import (
+        websocket_cerberus_review,
+        websocket_test_notification,
+    )
+    from custom_components.ha_vantage_point.runtime import Runtime
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        phones, notes = [], []
+
+        async def receive(call):
+            phones.append(dict(call.data))
+
+        async def note(call):
+            notes.append(dict(call.data))
+
+        hass.services.async_register("notify", "group", receive)
+        hass.services.async_register("persistent_notification", "create", note)
+        runtime = await Runtime.async_create(
+            hass,
+            {
+                "wd_enabled": True,
+                "wd_delay": 0,
+                "alerts_notify_action": "notify.group",
+                "alerts_language": "sv",
+                "sound_mode": "ios",
+                "sound_critical": True,
+                "sound_minimum": "medium",
+                "sound_high": "Spell.caf",
+                "alerts_critical_bypass": True,
+            },
+        )
+        alerts = runtime.wd_alerts
+        alerts.local_time = lambda: time(23, 0)
+        assert await runtime.async_test_notification("medium", cerberus=True) == "quiet"
+        assert not phones
+        alerts.local_time = lambda: time(8, 0)
+        runtime.next_test = 0
+        assert (
+            await runtime.async_test_notification("high", cerberus=True) == "accepted"
+        )
+        assert "Testnotis från Cerberus" in phones[0]["message"]
+        assert notes[0]["notification_id"] == "ha_vantage_point_cerberus_test"
+        watch = runtime.cerberus
+        with patch(
+            "custom_components.ha_vantage_point.cerberus.signals",
+            return_value=dict(flags={"system.write": 3}, depth={}, drops={}, failed=0),
+        ):
+            await watch.check()
+            await alerts.task
+            assert len(phones) == 2 and "Kritisk" in phones[-1]["message"]
+            assert phones[-1]["data"] == {"push": {"sound": "Spell.caf"}}
+            await watch.check()
+            assert len(phones) == 2
+            token = watch.reviews["system.write"]["id"]
+            msg = websocket_cerberus_review._ws_schema(
+                {
+                    "type": DOMAIN + "/cerberus_review",
+                    "id": 9,
+                    "action": "ack",
+                    "code": "system.write",
+                    "token": token,
+                }
+            )
+            with pytest.raises(Unauthorized):
+                websocket_cerberus_review(hass, SimpleNamespace(user=None), msg)
+            await watch.review(msg)
+            assert watch.reviews["system.write"]["ack"] == 3
+            assert watch.flags["system.write"] == 3
+            await watch.review({**msg, "action": "reopen"})
+        with patch(
+            "custom_components.ha_vantage_point.cerberus.signals",
+            return_value=dict(flags={}, depth={}, drops={}, failed=0),
+        ):
+            await watch.check()
+            await alerts.task
+            assert "Återställd" in phones[-1]["message"]
+        client = Mock()
+        client.user = SimpleNamespace(is_admin=True)
+        websocket_test_notification(
+            hass, client, {"id": 11, "severity": "critical", "cerberus": True}
+        )
+        await hass.async_block_till_done()
+        assert client.send_error.called
 
     asyncio.run(exercise())

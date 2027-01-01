@@ -121,6 +121,24 @@ async def dashboard(hass, watch, msg):
         checks={key: LEVELS[value] for key, value in flags.items()},
         beats=watch.attributes("last_check")["last_success_utc"],
     )
+    if view == "overview":
+        alerts = watch.runtime.wd_alerts
+        data["notification_status"] = alerts.blocked() or alerts.status
+        if not alerts.blocked() and now < watch.ready_at:
+            data["ready_at"] = stamp(watch.ready_at)
+    if view == "incidents":
+        data["reviews"] = {
+            k: dict(
+                token=v.get("id"), ack=bool(v.get("ack")), since=stamp(v.get("since"))
+            )
+            for k, v in watch.reviews.items()
+            if k in flags and v.get("id")
+        }
+        data["muted"] = {
+            k: dict(token=v["mute_id"], until=stamp(v["until"]))
+            for k, v in watch.reviews.items()
+            if v.get("until", 0) > now
+        }
     if view in ("modules", "diagnostics"):
         runtime = watch.runtime
         data["writers"] = (

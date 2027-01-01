@@ -18,6 +18,7 @@ from homeassistant.helpers.selector import (
     TimeSelector,
 )
 
+from . import cerberus_alerts
 from .automation_alerts import AUTO_DEFAULTS
 from .const import DOMAIN, INTEL_API_KEY, INTEL_DAILY_LIMIT, INTEL_ENABLED, NAME
 from .ip_intelligence import DEFAULT_DAILY_LIMIT, MAX_DAILY_LIMIT, valid_key
@@ -74,6 +75,7 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
                 "automation_monitor",
                 "automation_alerts",
                 "system_alerts",
+                "cerberus_alerts",
                 "risk_thresholds",
                 "storage",
             ],
@@ -93,6 +95,43 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
             for k, (default, low, high) in FIELDS.items()
         }
         return self.async_show_form(step_id="storage", data_schema=vol.Schema(schema))
+
+    async def async_step_cerberus_alerts(self, user_input=None):
+        opts = self.config_entry.options
+        values = {
+            k: (user_input or opts).get(k, v)
+            for k, v in cerberus_alerts.DEFAULTS.items()
+        }
+        errors = {}
+        if user_input is not None:
+            for k in cerberus_alerts.BOUNDS:
+                values[k] = int(values[k])
+            if values["wd_enabled"] and not any(
+                opts.get(k, DEFAULTS[k])
+                for k in (
+                    "alerts_persistent",
+                    "alerts_notify_action",
+                    "alerts_notify_entity",
+                )
+            ):
+                errors["base"] = "auto_target"
+            else:
+                return self._save_alert_options(values)
+        schema = {}
+        for k, v in values.items():
+            field = vol.Required(k, default=v)
+            if k in cerberus_alerts.BOUNDS:
+                low, high = cerberus_alerts.BOUNDS[k]
+                schema[field] = NumberSelector(
+                    NumberSelectorConfig(
+                        min=low, max=high, step=1, mode=NumberSelectorMode.BOX
+                    )
+                )
+            else:
+                schema[field] = bool
+        return self.async_show_form(
+            step_id="cerberus_alerts", data_schema=vol.Schema(schema), errors=errors
+        )
 
     async def async_step_system_alerts(self, user_input=None):
         opts = self.config_entry.options

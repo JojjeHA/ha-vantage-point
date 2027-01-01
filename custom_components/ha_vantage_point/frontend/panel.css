@@ -275,3 +275,5 @@ button.wd-metric:hover {border-color:var(--vp-accent)}
   .wd-band {gap:1px}
   .x-axis {gap:3px;font-size:9px}
 }
+.wd-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wd-actions select {padding:5px 8px;min-height:32px;font-size:13px}

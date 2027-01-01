@@ -188,7 +188,8 @@
           "automation_monitor": "Automation Monitor",
           "automation_alerts": "Automation notifications",
           "system_alerts": "System notifications",
-          "storage": "Storage & retention"
+          "storage": "Storage & retention",
+          "cerberus_alerts": "Cerberus notifications"
         }
       },
       "security_alerts": {
@@ -313,6 +314,17 @@
           "cerberus_rows": "Cerberus – maximum records"
         },
         "description": "Lower limits can permanently delete older records at the next cleanup. Back up first. The first limit reached applies. The minimum controls Cerberus forecasts after seven days and is capped by each retention period. Daily totals per automation are stored separately for 365 UTC days."
+      },
+      "cerberus_alerts": {
+        "title": "Cerberus notifications",
+        "data": {
+          "wd_enabled": "Enable notifications",
+          "wd_degraded": "Include degraded health",
+          "wd_recovery": "Notify on recovery",
+          "wd_delay": "Startup delay (minutes)",
+          "wd_cooldown": "Minimum interval for recurring checks (minutes)"
+        },
+        "description": "Warnings and critical incidents use High. Degraded health and recoveries use Medium. Uses the destinations and quiet hours saved under Security alerts. No critical sound or bypass. Test from Cerberus → Overview."
       }
     },
     "error": {

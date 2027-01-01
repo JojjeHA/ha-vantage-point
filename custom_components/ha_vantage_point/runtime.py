@@ -17,6 +17,7 @@ from .alert_delivery import AlertDelivery
 from .automation_alerts import AutomationAlerts
 from .automation_monitor import AutomationMonitor
 from .cerberus import Cerberus
+from .cerberus_alerts import CerberusAlerts
 from .const import DOMAIN, INTEL_API_KEY, INTEL_DAILY_LIMIT, INTEL_ENABLED
 from .ip_intelligence import (
     DEFAULT_DAILY_LIMIT,
@@ -72,6 +73,9 @@ class Runtime:
         settings = AlertSettings.from_options(options)
         self.delivery = AlertDelivery(
             hass, settings, SoundSettings.from_options(options)
+        )
+        self.wd_alerts = CerberusAlerts(
+            options, self.delivery, lambda: dt_util.now().time()
         )
         self.sys_alerts = SystemAlerts(
             options, self.delivery, lambda: dt_util.now().time()
@@ -245,7 +249,7 @@ class Runtime:
             return result
 
     async def async_test_notification(
-        self, severity, *, preview=None, automation=False, system=False
+        self, severity, *, preview=None, automation=False, system=False, cerberus=False
     ):
         if not self.active:
             return "unavailable"
@@ -255,6 +259,8 @@ class Runtime:
         self.test_busy = True
         self.next_test = now + 5
         try:
+            if cerberus:
+                return await self.wd_alerts.send(severity=severity)
             if system:
                 return await self.sys_alerts.send(severity=severity)
             if automation:
@@ -305,6 +311,7 @@ class Runtime:
                 self.alert_task,
                 self.auto_alerts.task,
                 self.sys_alerts.task,
+                self.wd_alerts.task,
             ):
                 if task is not None:
                     try:

@@ -1698,3 +1698,54 @@ def test_cerberus_dashboard_episodes_and_timeline(tmp_path):
     data = view.history(store.path, "incidents", 7, 1, now)
     assert data["total"] == 32 and len(data["items"]) == 7
     assert view.history(store.path, "timeline", 7, 0, now)["step"] == 86400
+
+
+def test_cerberus_review_and_notifications(tmp_path):
+    import sqlite3
+
+    alerts = import_module("vantage_test.cerberus_alerts")
+    path = tmp_path / "wd.db"
+    opts = {"wd_enabled": True}
+    code = "system.write"
+
+    def tick(t, level, ready=True):
+        with sqlite3.connect(path) as db:
+            return alerts.update(db, {code: level} if level else {}, t, opts, ready)
+
+    assert tick(1, 1)[1] == []
+    assert tick(2, 2, False)[1] == []
+    state, batch = tick(3, 2)
+    assert batch == [(code, 2)]
+    token = state[code]["id"]
+    assert tick(4, 2)[1] == []
+    alerts.change(path, code, token, "ack", 24, 4)
+    assert tick(5, 2)[0][code]["ack"] == 2
+    alerts.change(path, code, token, "reopen", 24, 5)
+    assert not tick(6, 2)[0][code].get("ack")
+    alerts.change(path, code, token, "ack", 24, 6)
+    assert tick(7, 3)[1] == [(code, 3)]
+    assert not tick(8, 3)[0][code].get("ack")
+    assert tick(9, 0)[1] == [(code, 0)]
+    assert tick(10, 2)[1] == []
+    with pytest.raises(ValueError):
+        alerts.change(path, code, token, "ack", 1, 10)
+    token = tick(11, 2)[0][code]["id"]
+    mute = alerts.change(path, code, token, "mute", 1, 11)
+    assert tick(12, 0)[0][code]["until"] == 3611
+    assert tick(2000, 3)[1] == []
+    alerts.change(path, code, mute["mute_id"], "resume", 1, 2000)
+    assert tick(2001, 3)[1] == [(code, 3)]
+    token = tick(2002, 3)[0][code]["id"]
+    alerts.change(path, code, token, "mute", 24, 2002)
+    assert tick(2003, 0)[1] == []
+    assert tick(88401, 2)[1] == []
+    assert tick(88402, 2)[1] == [(code, 2)]
+    opts["wd_enabled"] = False
+    assert tick(88403, 3)[1] == []
+    opts.update(wd_enabled=True, wd_degraded=True, wd_recovery=False)
+    assert tick(88404, 1)[1] == [(code, 1)]
+    assert tick(88405, 0)[1] == []
+    with sqlite3.connect(path) as db:
+        assert (
+            alerts.update(db, {"cerberus.notification": 2}, 88406, opts, True)[1] == []
+        )
