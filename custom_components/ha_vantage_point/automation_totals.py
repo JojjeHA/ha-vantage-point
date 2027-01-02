@@ -67,7 +67,7 @@ def prune(db, options, now, limit):
                 db.execute("UPDATE finding_pruning SET age=age+?,cap=cap+?", (age, cap))
 
 
-def statistics(db, start, now, origin, step, buckets, annual):
+def statistics(db, start, now, origin, step, buckets, annual, *, include_peers=True):
     """Use complete UTC dates once. Use raw detail for the rolling partial dates."""
     first = int(start // DAY)
     last = int(now // DAY)
@@ -91,9 +91,9 @@ def statistics(db, start, now, origin, step, buckets, annual):
         "burst": "bursts",
         "conflict": "conflicts",
     }
-    for bucket, entity, kind, peer, n in db.execute(
-        f"""SELECT CAST((ts-?)/? AS INTEGER),entity,kind,peer,sum(n)
-        FROM ({sql}) GROUP BY 1,2,3,4""",
+    for bucket, entity, kind, n in db.execute(
+        f"""SELECT CAST((ts-?)/? AS INTEGER),entity,kind,sum(n)
+        FROM ({sql}) GROUP BY 1,2,3""",
         [origin, step, *params],
     ):
         if entity not in counts:
@@ -101,6 +101,12 @@ def statistics(db, start, now, origin, step, buckets, annual):
         counts[entity][keys[kind]] += n
         if kind in ("start", "error"):
             buckets[bucket][keys[kind]] += n
-        elif kind == "conflict" and peer:
-            peers.add(peer)
+    if include_peers:
+        peers = {
+            row[0]
+            for row in db.execute(
+                f"SELECT DISTINCT peer FROM ({sql}) WHERE kind='conflict' AND peer IS NOT NULL AND peer!=''",
+                params,
+            )
+        }
     return counts, peers

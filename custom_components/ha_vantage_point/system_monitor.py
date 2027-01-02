@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import system_alerts as alerts
+from .private_storage import private_database
 from .pruning import record_pruning, storage
 
 DB_NAME = "ha_vantage_point_system.sqlite"
@@ -127,6 +128,7 @@ class SystemHistory:
             Path(str(self.path) + suffix).unlink(missing_ok=True)
 
     def sync(self, batch, states, now, query=None, notify=False):
+        private_database(self.path)
         with closing(sqlite3.connect(self.path, timeout=2)) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, ts REAL, kind TEXT, source TEXT, detail TEXT)"
@@ -201,84 +203,134 @@ class SystemHistory:
             "critical": 0,
             "attention": sum(s in ISSUES for s in states.values()),
         }
-        earlier = {
-            f"{name}:{kind}:{detail}"
-            for name, kind, detail in db.execute(
-                "SELECT DISTINCT source,kind,detail FROM events WHERE ts<? AND kind IN ('error','critical')",
-                (since,),
-            )
-        }
-        muted = dict(db.execute("SELECT domain,expires FROM muted"))
-        outages = dict(db.execute("SELECT domain,since FROM outages"))
-        recoveries = dict(
-            db.execute(
-                "SELECT source,count(*) FROM events WHERE kind='state' AND detail='recovered' AND ts BETWEEN ? AND ? GROUP BY source",
-                (since, now),
-            )
-        )
-        reviewed = {r[0] for r in db.execute("SELECT id FROM reviews")}
-        records = []
-        timeline = []
         search = q.get("search", "").strip().lower()
         view = q["view"]
-        for uid, ts, kind, name, detail in db.execute(
-            "SELECT id,ts,kind,source,detail FROM events WHERE ts BETWEEN ? AND ? ORDER BY ts DESC,rowid DESC",
-            (since, now),
-        ):
-            if kind not in ("error", "critical"):
-                if view == "timeline" and search in (name + " " + detail).lower():
-                    timeline.append((ts, name, detail, kind))
-                continue
-            key = f"{name}:{kind}:{detail}"
-            if view == "records" and search in key.lower():
-                flag = q.get("filter", "all")
-                if (
-                    flag == "all"
-                    or flag == kind
-                    or (flag == "handled" and uid in reviewed)
-                    or (flag == "open" and uid not in reviewed)
-                ):
-                    records.append((uid, ts, name, kind, detail))
-            if key not in groups:
+        compact = q.get("compact", False) and view != "overview"
+        if not compact or view == "incidents":
+            for name, kind, detail, count, first, last in db.execute(
+                """SELECT source,kind,detail,count(*),min(ts),max(ts)
+                   FROM events WHERE ts BETWEEN ? AND ? AND kind IN ('error','critical')
+                   GROUP BY source,kind,detail ORDER BY max(ts) DESC,max(rowid) DESC""",
+                (since, now),
+            ):
+                key = f"{name}:{kind}:{detail}"
                 groups[key] = dict(
                     source=name,
                     key=key,
                     kind=kind,
                     detail=detail,
-                    last=iso(ts),
-                    count=0,
+                    count=count,
+                    first=iso(first),
+                    last=iso(last),
                 )
-            group = groups[key]
-            group["count"] += 1
-            group["first_ts"] = ts
-            totals[kind] += 1
-            buckets[int(ts // step)]["bans" if kind == "critical" else "failures"] += 1
+                totals[kind] += count
+        if not compact:
+            for bucket, kind, count in db.execute(
+                """SELECT CAST(ts/? AS INTEGER),kind,count(*) FROM events
+                   WHERE ts BETWEEN ? AND ? AND kind IN ('error','critical')
+                   GROUP BY 1,2""",
+                (step, since, now),
+            ):
+                buckets[bucket]["bans" if kind == "critical" else "failures"] = count
+        earlier = set()
+        if view in ("overview", "incidents"):
+            earlier = {
+                f"{name}:{kind}:{detail}"
+                for name, kind, detail in db.execute(
+                    "SELECT DISTINCT source,kind,detail FROM events WHERE ts<? AND kind IN ('error','critical')",
+                    (since,),
+                )
+            }
+        muted = (
+            dict(db.execute("SELECT domain,expires FROM muted"))
+            if view in ("sysMuted", "integrations")
+            else {}
+        )
+        outages = (
+            dict(db.execute("SELECT domain,since FROM outages"))
+            if view == "integrations"
+            else {}
+        )
+        recoveries = (
+            dict(
+                db.execute(
+                    "SELECT source,count(*) FROM events WHERE kind='state' AND detail='recovered' AND ts BETWEEN ? AND ? GROUP BY source",
+                    (since, now),
+                )
+            )
+            if view == "integrations"
+            else {}
+        )
         if key := q.get("mark"):
             if q.get("known"):
                 if key in groups:
                     db.execute("INSERT OR IGNORE INTO known VALUES(?)", (key,))
             else:
                 db.execute("DELETE FROM known WHERE key=?", (key,))
-        known = {r[0] for r in db.execute("SELECT key FROM known")}
+        known = (
+            {r[0] for r in db.execute("SELECT key FROM known")}
+            if view in ("overview", "incidents")
+            else set()
+        )
         totals["groups"] = len(groups)
         for key, row in groups.items():
             row["fresh"] = key not in earlier
             row["known"] = key in known
-            first = row.pop("first_ts")
-            row["first"] = iso(first)
         status = q.get("filter", "all")
-        if view == "records":
-            rows = records
+        if view in ("records", "timeline"):
+            clauses = ["e.ts BETWEEN ? AND ?"]
+            params = [since, now]
+            if view == "records":
+                clauses.append("e.kind IN ('error','critical')")
+                if search:
+                    clauses.append(
+                        "instr(lower(e.source || ':' || e.kind || ':' || e.detail),?)>0"
+                    )
+                    params.append(search)
+                if status in ("error", "critical"):
+                    clauses.append("e.kind=?")
+                    params.append(status)
+                elif status in ("open", "handled"):
+                    clauses.append(
+                        ("NOT " if status == "open" else "")
+                        + "EXISTS (SELECT 1 FROM reviews r WHERE r.id=e.id)"
+                    )
+                elif status != "all":
+                    clauses.append("0")
+            else:
+                clauses.append("e.kind NOT IN ('error','critical')")
+                if search:
+                    clauses.append("instr(lower(e.source || ' ' || e.detail),?)>0")
+                    params.append(search)
+            where = " AND ".join(clauses)
+            total = db.execute(
+                "SELECT count(*) FROM events e WHERE " + where, params
+            ).fetchone()[0]
+            page = min(q.get("page", 0), max(0, (total - 1) // 25))
+            selected = db.execute(
+                "SELECT e.id,e.ts,e.source,e.kind,e.detail,EXISTS (SELECT 1 FROM reviews r WHERE r.id=e.id) "
+                "FROM events e WHERE "
+                + where
+                + " ORDER BY e.ts DESC,e.rowid DESC LIMIT 25 OFFSET ?",
+                [*params, page * 25],
+            )
+            items = [
+                dict(
+                    time=iso(ts),
+                    source=name,
+                    kind=kind,
+                    detail=detail,
+                    **(
+                        dict(id=uid, handled=bool(handled)) if view == "records" else {}
+                    ),
+                )
+                for uid, ts, name, kind, detail, handled in selected
+            ]
         elif view == "sysMuted":
             rows = [
                 dict(source=name, expires=iso(end) if end else None)
                 for name, end in sorted(muted.items())
                 if search in name
-            ]
-        elif view == "timeline":
-            rows = [
-                dict(time=iso(ts), source=name, detail=detail, kind=kind)
-                for ts, name, detail, kind in timeline
             ]
         elif view == "integrations":
             rows = [
@@ -329,27 +381,23 @@ class SystemHistory:
             ]
             if view == "overview":
                 rows = sorted(rows, key=lambda r: -r["count"])[:5]
-        page = min(q.get("page", 0), max(0, (len(rows) - 1) // 25))
-        items = rows[page * 25 : page * 25 + 25]
-        if view == "records":
-            items = [
-                dict(
-                    id=uid,
-                    time=iso(ts),
-                    source=name,
-                    kind=kind,
-                    detail=detail,
-                    handled=uid in reviewed,
-                )
-                for uid, ts, name, kind, detail in items
-            ]
+        if view not in ("records", "timeline"):
+            total = len(rows)
+            page = min(q.get("page", 0), max(0, (total - 1) // 25))
+            items = rows[page * 25 : page * 25 + 25]
         return dict(
             view=view,
             generated_at=iso(now),
-            summary=totals,
-            trend=dict(bucket_seconds=step, buckets=list(buckets.values())),
+            summary=(
+                {"attention": totals["attention"]}
+                if compact and view != "incidents"
+                else totals
+            ),
+            trend=dict(
+                bucket_seconds=step, buckets=[] if compact else list(buckets.values())
+            ),
             items=items,
-            total=len(rows),
+            total=total,
             page=page,
             page_size=25,
             live=bool(states),

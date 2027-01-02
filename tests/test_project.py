@@ -21,6 +21,7 @@ def test_metadata():
     assert manifest["name"] == read(ROOT / "hacs.json")["name"]
     assert manifest["config_flow"] is True
     assert manifest["version"] in (ROOT / "CHANGELOG.md").read_text()
+    assert f'VERSION = "{manifest["version"]}"' in (COMP / "const.py").read_text()
     assert manifest["documentation"].endswith("/JojjeHA/ha-vantage-point")
     assert (COMP / "config_flow.py").is_file()
 

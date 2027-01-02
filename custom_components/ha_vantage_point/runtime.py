@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from .abuseipdb import AbuseIPDB
 from .alert_delivery import AlertDelivery
+from .async_util import finish
 from .automation_alerts import AutomationAlerts
 from .automation_monitor import AutomationMonitor
 from .cerberus import Cerberus
@@ -55,7 +56,9 @@ class Runtime:
             hass.config.path(".storage", DB_NAME), retention_days=days, max_events=limit
         )
         self.lock = asyncio.Lock()
+        self.report_slots = asyncio.Semaphore(2)
         self.active = True
+        self.close_task = None
         self.history_failed = False
         key = options.get(INTEL_API_KEY)
         enabled = options.get(INTEL_ENABLED) is True and valid_key(key)
@@ -177,7 +180,7 @@ class Runtime:
         async with self.lock:
             if not self.active:
                 raise HomeAssistantError("Not loaded")
-            return await self._flush_system(query)
+            return await finish(self._flush_system(query))
 
     async def _persist(self, periodic=False):
         history_ok = await self._flush_history()
@@ -189,11 +192,14 @@ class Runtime:
         await self._flush_system(periodic=periodic)
         if not self.system_failed:
             self.cerberus.beat("system", time())
+        await self._save_counters()
+        return history_ok
+
+    async def _save_counters(self):
         data = self.monitor.snapshot()
         if data != self.saved:
             await self.store.async_save(data)
             self.saved = data
-        return history_ok
 
     def _schedule_intelligence(self):
         if self.intel_task is not None and not self.intel_task.done():
@@ -212,7 +218,7 @@ class Runtime:
     async def async_persist(self, _event=None, *, schedule_lookup=True):
         async with self.lock:
             if self.active:
-                history_ok = await self._persist(periodic=schedule_lookup)
+                history_ok = await finish(self._persist(periodic=schedule_lookup))
                 if schedule_lookup:
                     self.auto_alerts.schedule()
                 if history_ok:
@@ -230,11 +236,13 @@ class Runtime:
         async with self.lock:
             if not self.active:
                 raise HomeAssistantError("HA Vantage Point is not loaded")
-            if not await self._flush_history():
+            if not await finish(self._flush_history()):
                 raise HomeAssistantError("Checkpoint Charlie history is unavailable")
             try:
-                result = await self.hass.async_add_executor_job(
-                    self.history.report, days, limit, ip
+                result = await finish(
+                    self.hass.async_add_executor_job(
+                        self.history.report, days, limit, ip
+                    )
                 )
             except (OSError, sqlite3.Error) as err:
                 self.monitor.set_history_stats(None)
@@ -278,11 +286,11 @@ class Runtime:
         async with self.lock:
             if not self.active:
                 raise HomeAssistantError("HA Vantage Point is not loaded")
-            if not await self._flush_history():
+            if not await finish(self._flush_history()):
                 raise HomeAssistantError("Checkpoint Charlie history is unavailable")
             try:
-                result = await self.hass.async_add_executor_job(
-                    self.history.dashboard, query
+                result = await finish(
+                    self.hass.async_add_executor_job(self.history.dashboard, query)
                 )
             except (OSError, sqlite3.Error) as err:
                 self.monitor.set_history_stats(None)
@@ -301,8 +309,17 @@ class Runtime:
             return result
 
     async def async_close(self):
+        """Share one close operation across stop, unload and cancelled callers."""
+        if self.close_task is None:
+            self.close_task = asyncio.create_task(
+                self._close(), name="HA Vantage Point shutdown"
+            )
+        await finish(self.close_task)
+
+    async def _close(self):
         async with self.lock:
             self.active = False
+            logging.getLogger().removeHandler(self.monitor)
             self.automations.stop()
             self.intelligence.stop()
             self.alerts.stop()
@@ -319,9 +336,26 @@ class Runtime:
                     except asyncio.CancelledError:
                         if not task.cancelled():
                             raise
-            await self._persist()
-            if self.cerberus.started:
-                await self.cerberus.check(stop=True)
+                    except Exception:
+                        # Do not log worker payloads, destinations or credentials.
+                        _LOGGER.warning("Monitoring worker failed before shutdown")
+            try:
+                # A failure in one module must not prevent the others from flushing.
+                for operation in (
+                    self._flush_history,
+                    lambda: self.automations.flush(close=True),
+                    self._flush_system,
+                    self._save_counters,
+                ):
+                    try:
+                        await operation()
+                    except (Exception, asyncio.CancelledError):
+                        # The shared close task is shielded from its callers. An
+                        # individual cancelled writer must not skip the rest.
+                        _LOGGER.warning("Monitoring final persistence failed")
+            finally:
+                if self.cerberus.started:
+                    await self.cerberus.check(stop=True)
 
     async def async_stop(self, _event):
         await self.async_close()

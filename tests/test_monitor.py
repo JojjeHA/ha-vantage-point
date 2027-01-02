@@ -753,7 +753,7 @@ def test_dashboard_alerts_read_only(tmp_path):
     "bad",
     [
         {"days": 91},
-        {"page": 2001},
+        {"page": 20000},
         {"search": "x" * 129},
         {"view": "arbitrary"},
         {"scope": "bad"},
@@ -1811,3 +1811,118 @@ def test_isolated_watchdog_tools(tmp_path):
     assert tools.simulate(["warning", "mute", "expire"])[-1]["muted"] is False
     with pytest.raises(ValueError):
         tools.simulate(["ack"])
+
+
+def test_grouped_and_compact_findings_match(tmp_path):
+    mod = _automation_data()
+    now = 1800000000
+    store = mod.AutomationHistory(tmp_path / "findings.db")
+    a, b = "automation.a", "automation.b"
+    inv = {a: ("Åska", "on"), b: ("Other", "on")}
+    rows = [
+        ("start", now, a, "start", None, None, None),
+        ("newer", now, a, "conflict", b, "switch.a", "on → off · 4 s"),
+        (
+            "older_inserted_later",
+            now - 1,
+            a,
+            "conflict",
+            b,
+            "switch.a",
+            "on → off · 1 s",
+        ),
+        ("tie", now, a, "conflict", b, "switch.a", "on → off · 5 s"),
+        ("opposite", now, a, "conflict", b, "switch.a", "off → on · 1 s"),
+        ("handled", now, a, "conflict", b, "switch.a", "on → off · 9 s"),
+    ]
+    store.write(rows, set(inv), set(), now)
+    store.manage("ack", "handled")
+    for status in ("all", "open", "handled", "ignored"):
+        for grouped in (False, True):
+            query = dict(
+                view="findings", days=1, grouped=grouped, review=status, search="åska"
+            )
+            full = store.report(inv, query, now)
+            compact = store.report(inv, dict(query, compact=True, page=19999), now)
+            assert (
+                full["items"] == compact["items"] and full["total"] == compact["total"]
+            )
+            assert compact["trend"]["buckets"] == []
+    data = store.report(inv, dict(view="findings", days=1, grouped=True), now)
+    by_id = {r["id"]: r for r in data["items"]}
+    assert data["total"] == 3
+    assert by_id["tie"]["occurrences"] == 3 and by_id["tie"]["first"] == mod.utc(
+        now - 1
+    )
+    assert by_id["tie"]["detail"] == "on → off · 5 s"
+
+
+def test_replay_does_not_recreate_reserved_notice(tmp_path):
+    mod = _automation_data()
+    now = 1800000000
+    store = mod.AutomationHistory(tmp_path / "notice.db")
+    store.notice_kinds = {"error"}
+    rows = [("error", now, "automation.a", "error", None, None, None)]
+    store.write(rows, set(), set(), now)
+    assert store.reserve_digest(now, 0) == {"error": 1}
+    store.write(rows, set(), set(), now)
+    assert store.reserve_digest(now, 0) is None
+    assert (
+        store.report({}, dict(view="activity", days=1), now)["summary"]["errors"] == 1
+    )
+
+
+def test_compact_system_pages_and_review_filters(tmp_path):
+    now = 1800000000
+    store = sysmon.SystemHistory(tmp_path / "sys.db")
+    rows = [sysmon.event(now - i, "error", "custom.demo", "other") for i in range(60)]
+    rows += [sysmon.event(now - i, "state", "demo", "recovered") for i in range(60)]
+    store.sync(rows, {}, now)
+    store.sync(
+        [], {}, now, dict(view="records", days=1, operation="ack", key=rows[0][0])
+    )
+    for view in ("timeline", "records"):
+        for status in ("all", "handled", "open", "critical", "error"):
+            for page in (0, 1, 19999):
+                query = dict(view=view, days=1, page=page, filter=status, search="demo")
+                full = store.sync([], {}, now, query)
+                small = store.sync([], {}, now, dict(query, compact=True))
+                assert (
+                    full["items"] == small["items"] and full["total"] == small["total"]
+                )
+                assert full["page"] == small["page"]
+                assert len(small["items"]) <= 25
+                assert small["trend"]["buckets"] == []
+    assert (
+        store.sync([], {}, now, dict(view="records", days=1, page=19999))["page"] == 2
+    )
+
+
+def test_storage_permissions_and_allocation(tmp_path):
+    import os
+    import sqlite3
+    from contextlib import closing
+
+    now = 1800000000
+    cerberus_stores(tmp_path, now)
+    guard = cerberus.History(tmp_path)
+    data = dict(flags={}, drops={}, failed=0, depth={})
+    guard.write(now, data)
+    if os.name == "posix":
+        for name, (filename, _, _) in cerberus.DATABASES.items():
+            path = tmp_path / filename
+            assert path.stat().st_mode & 0o777 == 0o600, name
+        sys_path = tmp_path / sysmon.DB_NAME
+        sys_path.chmod(0o644)
+        sysmon.SystemHistory(sys_path).sync([], {}, now)
+        assert sys_path.stat().st_mode & 0o777 == 0o600
+    for name, (filename, _, _) in cerberus.DATABASES.items():
+        report = guard.report[name]
+        assert report["reusable_bytes"] >= 0 and report["used_bytes"] > 0
+        with closing(sqlite3.connect(tmp_path / filename)) as db:
+            allocated = (
+                db.execute("PRAGMA page_size").fetchone()[0]
+                * db.execute("PRAGMA page_count").fetchone()[0]
+            )
+        # Cerberus creates its current sample after measuring, so a page may be added.
+        assert report["reusable_bytes"] + report["used_bytes"] <= allocated

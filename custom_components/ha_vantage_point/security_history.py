@@ -1,7 +1,6 @@
 """Bounded local SQLite history. All methods run in an executor, not the HA loop."""
 
 import json
-import os
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
@@ -16,6 +15,7 @@ from .ip_intelligence import (
     profile_view,
     utc_day,
 )
+from .private_storage import private_database
 from .pruning import record_pruning
 from .security_alerts import MAX_ALERTS, assess, decide
 
@@ -37,13 +37,7 @@ class SecurityHistory:
         self.retention_days = retention_days
 
     def _connect(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError:
-            pass
-        else:
-            os.close(fd)
+        private_database(self.path)
         db = sqlite3.connect(self.path, timeout=5)
         db.row_factory = sqlite3.Row
         return db

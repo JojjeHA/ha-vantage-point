@@ -12,8 +12,10 @@ from pathlib import Path
 from time import time
 
 from . import cerberus_alerts
+from .async_util import finish
 from .automation_data import DB_NAME as AUTO_DB
 from .automation_data import LIMIT as AUTO_LIMIT
+from .private_storage import allocation, private_database
 from .pruning import record_pruning, storage
 from .security_history import DB_NAME as SECURITY_DB
 from .security_history import MAX_EVENTS
@@ -300,6 +302,7 @@ class History:
                 sizes[name] = path.stat().st_size
                 if name == "cerberus":
                     report[name] = inspect(db, name, table, limit)
+                    report[name].update(allocation(db))
                     sizes[name] = (
                         db.execute("PRAGMA page_count").fetchone()[0]
                         * db.execute("PRAGMA page_size").fetchone()[0]
@@ -311,6 +314,7 @@ class History:
                         )
                     ) as reader:
                         report[name] = inspect(reader, name, table, limit)
+                        report[name].update(allocation(reader))
                         if name == "automation":
                             report[name]["findings"] = inspect(
                                 reader, "findings", table, None
@@ -326,9 +330,7 @@ class History:
         self.last_scan = now
 
     def write(self, now, data, stop=False, ready=False):
-        self.folder.mkdir(parents=True, exist_ok=True)
-        if not self.path.exists():
-            self.path.touch(mode=0o600, exist_ok=True)
+        private_database(self.path)
         with closing(sqlite3.connect(self.path, timeout=1)) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS samples(ts REAL PRIMARY KEY,flags TEXT,kind TEXT,gap REAL,covered REAL,dropped INTEGER,failed INTEGER,recovered INTEGER,size INTEGER)"
@@ -477,81 +479,87 @@ class Cerberus:
         async with self.lock:
             if self.closed:
                 raise ValueError
-            code = msg["code"]
-            self.reviews[code] = await self.runtime.hass.async_add_executor_job(
-                cerberus_alerts.change,
-                self.history.path,
-                code,
-                msg["token"],
-                msg["action"],
-                msg["hours"],
-                time(),
-            )
+            await finish(self._review(msg))
+
+    async def _review(self, msg):
+        code = msg["code"]
+        self.reviews[code] = await self.runtime.hass.async_add_executor_job(
+            cerberus_alerts.change,
+            self.history.path,
+            code,
+            msg["token"],
+            msg["action"],
+            msg["hours"],
+            time(),
+        )
 
     async def check(self, _event=None, *, stop=False):
         if self.closed or (not stop and self.lock.locked()):
             return
         async with self.lock:
-            if self.closed:
-                return
-            self.closed = stop
-            self.started = True
-            now = time()
-            ready = False
-            alerts = self.runtime.wd_alerts
-            try:
-                data = signals(self.runtime, self.beats, now)
-                # Ignore a single busy sample. Dropped records are evaluated separately.
-                pressure = {key for key in data["flags"] if key.endswith(".queue")}
-                for key in pressure - self.pressure:
-                    del data["flags"][key]
-                self.pressure = pressure
-                if stop:
-                    # Listeners are intentionally detached before unload.
-                    data["flags"] = self.flags.copy()
-                ready = (
-                    not stop
-                    and now >= self.ready_at
-                    and not alerts.blocked()
-                    and (alerts.task is None or alerts.task.done())
+            await finish(self._check(stop))
+
+    async def _check(self, stop):
+        if self.closed:
+            return
+        self.closed = stop
+        self.started = True
+        now = time()
+        ready = False
+        alerts = self.runtime.wd_alerts
+        try:
+            data = signals(self.runtime, self.beats, now)
+            # Ignore a single busy sample. Dropped records are evaluated separately.
+            pressure = {key for key in data["flags"] if key.endswith(".queue")}
+            for key in pressure - self.pressure:
+                del data["flags"][key]
+            self.pressure = pressure
+            if stop:
+                # Listeners are intentionally detached before unload.
+                data["flags"] = self.flags.copy()
+            ready = (
+                not stop
+                and now >= self.ready_at
+                and not alerts.blocked()
+                and (alerts.task is None or alerts.task.done())
+            )
+            values, flags, report = await self.runtime.hass.async_add_executor_job(
+                self.history.write, now, data, stop, ready
+            )
+        except Exception:
+            if "cerberus.storage" not in self.flags:
+                logging.getLogger(__name__).warning(
+                    "Cerberus could not complete its local check. Retrying next cycle"
                 )
-                values, flags, report = await self.runtime.hass.async_add_executor_job(
-                    self.history.write, now, data, stop, ready
-                )
-            except Exception:
-                if "cerberus.storage" not in self.flags:
-                    logging.getLogger(__name__).warning(
-                        "Cerberus could not complete its local check. Retrying next cycle"
-                    )
-                self.flags["cerberus.storage"] = 3
-                # A failed write cannot reserve a notification on disk.
-                if (
-                    ready
-                    and self.runtime.active
-                    and not self.storage_sent
-                    and now >= self.storage_next
-                ):
-                    self.storage_sent = True
-                    self.storage_next = now + alerts.opts["wd_cooldown"] * 60
-                    alerts.task = self.runtime.hass.async_create_background_task(
-                        alerts.dispatch([("cerberus.storage", 3)]),
-                        "Cerberus storage failure",
-                    )
-                return
-            self.values = values
-            self.flags = flags
-            self.report = report
-            self.depth = data["depth"]
-            self.beat("cerberus", now)
-            self.reviews = dict(self.history.reviews)
-            if ready and self.storage_sent:
-                self.storage_sent = False
-                if alerts.opts["wd_recovery"]:
-                    self.history.batch.append(("cerberus.storage", 0))
-            if self.history.batch and self.runtime.active:
+            self.flags["cerberus.storage"] = 3
+            # A failed write cannot reserve a notification on disk.
+            if (
+                ready
+                and self.runtime.active
+                and not self.storage_sent
+                and now >= self.storage_next
+            ):
+                self.storage_sent = True
+                self.storage_next = now + alerts.opts["wd_cooldown"] * 60
                 alerts.task = self.runtime.hass.async_create_background_task(
-                    alerts.dispatch(self.history.batch), "Cerberus notifications"
+                    alerts.dispatch([("cerberus.storage", 3)]),
+                    "Cerberus storage failure",
                 )
+            return
+        self.values = values
+        self.flags = flags
+        self.report = report
+        self.depth = data["depth"]
+        self.beat("cerberus", now)
+        self.reviews = dict(self.history.reviews)
+        if ready and self.storage_sent:
+            self.storage_sent = False
+            if alerts.opts["wd_recovery"]:
+                self.history.batch.append(("cerberus.storage", 0))
+        if self.history.batch and self.runtime.active:
+            alerts.task = self.runtime.hass.async_create_background_task(
+                alerts.dispatch(self.history.batch), "Cerberus notifications"
+            )
 
     def beat(self, name, now):
         self.beats[name] = now

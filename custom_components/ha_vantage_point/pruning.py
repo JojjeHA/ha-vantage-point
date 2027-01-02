@@ -17,10 +17,14 @@ CAPS = {
     "system": 50000,
     "cerberus": 140000,
 }
+MAX_ROWS = {module: 2_000_000 if module == "automation" else 500_000 for module in CAPS}
+PAGE_SIZE = 25
+MAX_PAGE = (MAX_ROWS["system"] - 1) // PAGE_SIZE
+
 FIELDS = {"minimum_history_days": (14, 7, 90)}
 for module, default in CAPS.items():
     FIELDS[f"{module}_days"] = (90, 7, 90)
-    FIELDS[f"{module}_rows"] = (default, 10000, 500000)
+    FIELDS[f"{module}_rows"] = (default, 10000, MAX_ROWS[module])
 
 
 def storage(options, module, fallback=None):
