@@ -41,7 +41,7 @@ Open **Cerberus → Diagnostics** as an administrator.
 
 - **Run self-tests** checks read access to each of the four local databases, heartbeat and capacity thresholds, incident review, and notification decisions. A failed database probe can indicate an unavailable file or a temporary lock. Refresh and retry. A pass verifies the tested reads and logic only. Use **Overview → Send test notification** separately for real delivery.
 - **Simulate incident** starts an isolated warning. Try **Acknowledge → Reopen → Mute → Critical → Advance 1 hour → Recover**. Simulated notices show the decisions made with delivery and recovery enabled, outside quiet hours. A one-hour mute also blocks escalation until expiry. The test uses an in-memory database, sends no messages and leaves real health, history and settings unchanged. End the simulation to restart after 24 steps. Changing modules clears the session.
-- **Download diagnostics (.json)** saves a local snapshot. It includes the Core version, UTC generation time, module health, check codes, queue depths, aggregate review counts, storage limits and metrics. It excludes credentials, addresses, notification destinations, entity IDs, raw logs and review tokens. Review it before sharing. The same summary is available through the Home Assistant configuration entry diagnostics interface.
+- **Download diagnostics (.json)** saves a local snapshot. It includes the integration and Core versions, UTC generation time, module health, check codes, queue depths, aggregate review counts, storage limits and metrics. It excludes credentials, addresses, notification destinations, entity IDs, raw logs and review tokens. Review it before sharing. The same summary is available through the Home Assistant configuration entry diagnostics interface.
 
 ## Check the result
 
@@ -86,9 +86,9 @@ Open **Settings → Devices & services → HA Vantage Point → Configure → St
 | System Monitor | 90 | 50,000 |
 | Cerberus | 90 | 140,000 |
 
-Each store accepts 7–90 days and 10,000–500,000 rows. The minimum desired history defaults to 14 days and is capped at each store's selected duration. At 4,005 starts per day, 100,000 rows cover about 25 days. A 500,000-row cap gives room for 90 days at that rate. [Automation daily totals](AUTOMATION_MONITOR.md#daily-totals-and-detail) follow their own fixed 365-day policy.
+Each store accepts 7–90 days. Automation starts accepts 10,000–2,000,000 rows; the other stores accept 10,000–500,000 rows. Existing settings and defaults are unchanged. The minimum desired history defaults to 14 days and is capped at each store's selected duration. At 4,005 starts per day, 100,000 rows cover about 25 days. A 500,000-row cap gives room for 90 days at that rate. [Automation daily totals](AUTOMATION_MONITOR.md#daily-totals-and-detail) follow their own fixed 365-day policy.
 
-Inspect **Cerberus total database size → databases**. The automation entry describes starts, with findings under its own nested key. The file size includes both and the daily totals. Older automation pruning counters include both event types until upgrade. Empty stores report an unknown forecast. Cerberus tracks elapsed time since the earliest observed record across restarts and pruning. A scan of an empty store resets that clock. This is elapsed history, not a guarantee of continuous coverage.
+Inspect **Cerberus total database size → databases**. The automation entry describes starts, with findings under its own nested key. The file size includes both and the daily totals. The Database files table shows file size, allocated pages in use (including indexes and SQLite overhead), and reusable pages on the SQLite freelist. An unchanged file size after pruning is normal; SQLite can reuse those pages. These are sampled figures rather than logical payload sizes. Older automation pruning counters include both event types until upgrade. Empty stores report an unknown forecast. Cerberus tracks elapsed time since the earliest observed record across restarts and pruning. A scan of an empty store resets that clock. This is elapsed history, not a guarantee of continuous coverage.
 
 | Forecast | Effect on health |
 | --- | --- |
@@ -98,7 +98,7 @@ Inspect **Cerberus total database size → databases**. The automation entry des
 | At least seven days but below the minimum | Degraded |
 | Below seven days after learning | Warning |
 
-Write failures and data loss still raise critical incidents immediately on detection. To reproduce the synthetic test, run `python tests/benchmark_storage.py` from the repository root. It uses 241 automation IDs in a temporary directory, verifies five chart periods and checks that removing 400,000 starts preserves the finding and annual counts.
+Write failures and data loss still raise critical incidents immediately on detection. To reproduce the synthetic test, run `python tests/benchmark_storage.py` from the repository root. It uses 241 automation IDs in a temporary directory, verifies five chart periods and checks that removing 400,000 starts preserves the finding and annual counts. See [Development](DEVELOPMENT.md#performance-tests) for larger synthetic scenarios.
 
 By default, Cerberus retains up to 90 days or 140,000 samples. It cannot run during a complete Home Assistant outage. After monitoring resumes it can estimate missing time from the previous sample. An outage, clock change or delayed scheduler can produce similar gaps. See [Privacy](PRIVACY.md).
 

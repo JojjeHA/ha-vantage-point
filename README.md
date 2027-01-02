@@ -17,6 +17,8 @@ HA Vantage Point helps you investigate failed sign-ins, automation errors and ov
 
 The administrator panel includes Checkpoint Charlie, Automation Monitor, System Monitor and Cerberus. All four modules contribute to 34 sensors on one device. Use [Storage & retention](docs/WATCHDOG.md#storage-reports) to adjust local history limits.
 
+For larger installations, the automation-start history limit is configurable up to two million rows. Local detail retention and annual daily summaries are independent; see [Storage & retention](docs/WATCHDOG.md#storage-reports).
+
 ## Installation
 
 Use HACS to add `https://github.com/JojjeHA/ha-vantage-point` as a custom integration repository, or install manually. Restart Home Assistant and add **HA Vantage Point** under **Settings → Devices & services**.

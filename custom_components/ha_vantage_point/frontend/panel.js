@@ -26,7 +26,7 @@ const WD_LABELS={
       status:["Status","Status"],
       writers:["History writes","Historikskrivning"],writeOk:["No reported error","Inget rapporterat fel"],
       window:["Losses, failed channels and gaps cover the last 24 hours. Queue depths reflect the latest check.","Förluster, misslyckade kanaler och avbrott gäller de senaste 24 timmarna. Köerna visar senaste kontrollen."],
-      files:["Database files","Databasfiler"],minDays:["Minimum days","Minsta antal dagar"],
+      files:["Database files","Databasfiler"],allocated:["File size (MB)","Filstorlek (MB)"],usedSpace:["Allocated in use (MB)","Allokerat i bruk (MB)"],reusableSpace:["Reusable (MB)","Återanvändbart (MB)"],fileNote:["Freed SQLite pages can be reused; the file need not shrink after pruning.","Frigjorda SQLite-sidor kan återanvändas; filen behöver inte krympa efter rensning."],minDays:["Minimum days","Minsta antal dagar"],
       module:["Cerberus","Cerberus"],subtitle:["Monitoring health and local storage","Övervakningens hälsa och lokal lagring"],
       modules:["Modules","Moduler"],storage:["Storage","Lagring"],diagnostics:["Diagnostics","Diagnostik"],
       incidents:["Incidents","Incidenter"],timeline:["Timeline","Tidslinje"],overview:["Overview","Översikt"],
@@ -671,7 +671,7 @@ class VantagePointPanel extends HTMLElement {
         if(r.findings)add("findings",r.findings);
       }
       return metrics([["size",unit("size","MB"),"database-outline"],["free",unit("free","GB"),"harddisk"],["growth",unit("growth","MB"),"trending-up"],["growth_week",unit("growth_week","MB"),"chart-line"]])+
-        card("storage",table(["store","rows","rate","target","forecast","evidence","suggested","removed","minDays"],rows)+`<p class="footnote">${t("daily")} · ${n(d.databases.automation?.daily_rows)}</p>`,"capacityNote")+card("files",table(["source","MB"],Object.entries(d.databases).map(([k,r])=>[t(k),r.bytes==null?"—":n(r.bytes/1e6)])));
+        card("storage",table(["store","rows","rate","target","forecast","evidence","suggested","removed","minDays"],rows)+`<p class="footnote">${t("daily")} · ${n(d.databases.automation?.daily_rows)}</p>`,"capacityNote")+card("files",table(["source","allocated","usedSpace","reusableSpace"],Object.entries(d.databases).map(([k,r])=>[t(k),...["bytes","used_bytes","reusable_bytes"].map(f=>r[f]==null?"—":n(r[f]/1e6))])),"fileNote");
     }
     if(d.view==="timeline"){
       if(d.history_unavailable)return banner+empty("missing");
@@ -733,7 +733,7 @@ class VantagePointPanel extends HTMLElement {
     const t=k=>this._wd?this._wdLabel(k):this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     // Keep the loaded stylesheet attached while rebuilding module content.
     if(!this._built){
-      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=selftest1",ASSETS).href)}"><div id="panel-view"></div>`;
+      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=release-hardening1",ASSETS).href)}"><div id="panel-view"></div>`;
     }
     this.shadowRoot.querySelector("#panel-view").innerHTML=`
       <div class="shell">
@@ -943,7 +943,7 @@ class VantagePointPanel extends HTMLElement {
     this._loading=true;content.setAttribute("aria-busy","true");
     if(!background)message.innerHTML=`<div class="loading">${esc(this._wd?this._wdLabel("loading"):this.t(this._system?"sysLoading":this._auto?"autoLoading":"loading"))}</div>`;
     try{
-      const data=await this._hass.callWS(this._wd?{type:"ha_vantage_point/cerberus_dashboard",view:this._tab,days:this._days,page:this._page}:this._system?{type:"ha_vantage_point/system_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,filter:this._sysFilter,...review}:this._auto?{type:"ha_vantage_point/automation_dashboard",view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,grouped:this._grouping==="grouped",idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
+      const data=await this._hass.callWS(this._wd?{type:"ha_vantage_point/cerberus_dashboard",view:this._tab,days:this._days,page:this._page}:this._system?{type:"ha_vantage_point/system_dashboard",compact:this._tab!=="overview",view:this._tab,days:this._days,page:this._page,search:this._query,filter:this._sysFilter,...review}:this._auto?{type:"ha_vantage_point/automation_dashboard",compact:!["activity","inventory"].includes(this._tab),view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,grouped:this._grouping==="grouped",idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
       if(token!==this._request||!this.isConnected)return;
       this._data=data;this._page=data.page??this._page;this._render(data);
       message.replaceChildren();

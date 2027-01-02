@@ -2,6 +2,7 @@
 
 DOMAIN = "ha_vantage_point"
 NAME = "HA Vantage Point"
+VERSION = "0.1.0b1"
 COUNTERS = ("local_auth", "external_auth", "unknown_auth", "bans", "runs", "errors")
 
 SECURITY_SENSORS = (

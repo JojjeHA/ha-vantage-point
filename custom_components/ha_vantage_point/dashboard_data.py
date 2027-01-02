@@ -4,9 +4,8 @@ import json
 from datetime import UTC, datetime
 
 from .ip_intelligence import profile_view
+from .pruning import MAX_PAGE, PAGE_SIZE
 
-PAGE_SIZE = 25
-MAX_PAGE = 2000
 VIEWS = ("overview", "events", "sources", "alerts", "profile")
 SCOPES = ("all", "external", "local", "unknown")
 KINDS = ("all", "auth_failure", "ban", "probe")

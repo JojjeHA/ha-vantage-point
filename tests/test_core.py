@@ -376,6 +376,17 @@ def test_security_alert_options():
                 saved["automation_rows"] == 500000
                 and saved["abuseipdb_api_key"] == "existing-secret"
             )
+            fields["automation_rows"] = 2_000_000
+            fields = storage_form["data_schema"](fields)
+            assert (await flow.async_step_storage(fields))["data"][
+                "automation_rows"
+            ] == 2_000_000
+            import voluptuous as vol
+
+            with pytest.raises(vol.Invalid):
+                storage_form["data_schema"]({**fields, "automation_rows": 2_000_001})
+            with pytest.raises(vol.Invalid):
+                storage_form["data_schema"]({**fields, "findings_rows": 500_001})
             wd_form = await flow.async_step_cerberus_alerts()
             wd = wd_form["data_schema"]({})
             assert not wd["wd_enabled"]
@@ -617,7 +628,12 @@ def test_dashboard_admin_endpoint_and_panel(tmp_path):
         for user in [None, SimpleNamespace(is_admin=False)]:
             with pytest.raises(Unauthorized):
                 websocket_dashboard(hass, SimpleNamespace(user=user), msg)
-        for invalid in [{"days": 91}, {"view": "invalid"}, {"page": 2001}, {"ip": "x"}]:
+        for invalid in [
+            {"days": 91},
+            {"view": "invalid"},
+            {"page": 20000},
+            {"ip": "x"},
+        ]:
             with pytest.raises(vol.Invalid):
                 websocket_dashboard._ws_schema({"type": WS_COMMAND, "id": 1, **invalid})
 
@@ -686,6 +702,11 @@ def test_dashboard_admin_endpoint_and_panel(tmp_path):
 
         native = await async_get_config_entry_diagnostics(hass, entry)
         assert export["storage"] == native["storage"]
+        assert export["integration_version"] == "0.1.0b1"
+        assert all(
+            "reusable_bytes" in x and "used_bytes" in x
+            for x in export["storage"].values()
+        )
         assert "SECRET" not in repr(export) and "8.8.8.8" not in repr(export)
         del watch.report["security"]["private"]
         assert watch.history.path.read_bytes() == baseline
@@ -1409,5 +1430,155 @@ def test_cerberus_delivery(tmp_path):
         )
         await hass.async_block_till_done()
         assert client.send_error.called
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("after_commit", [False, True])
+def test_cancelled_automation_flush_drains(tmp_path, after_commit):
+    from time import time
+
+    from custom_components.ha_vantage_point.automation_monitor import AutomationMonitor
+    from custom_components.ha_vantage_point.monitor import Monitor
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        auto = AutomationMonitor(hass, Monitor(), {})
+        key = "automation.demo"
+        hass.states.async_set(key, "on")
+        auto.history.notice_kinds = {"error"}
+        now = time()
+        auto.activity.start(key, "start", now)
+        auto.activity.add(now, key, "error")
+        entered, release = asyncio.Event(), asyncio.Event()
+        executor = hass.async_add_executor_job
+        writes = 0
+
+        async def gated(fn, *args):
+            nonlocal writes
+            if fn == auto.history.write:
+                writes += 1
+                if writes == 1:
+                    if after_commit:
+                        result = await executor(fn, *args)
+                    entered.set()
+                    await release.wait()
+                    if after_commit:
+                        return result
+            return await executor(fn, *args)
+
+        with patch.object(hass, "async_add_executor_job", side_effect=gated):
+            first = asyncio.create_task(auto.flush())
+            await asyncio.wait_for(entered.wait(), 3)
+            first.cancel()
+            await asyncio.sleep(0)
+            first.cancel()
+            await asyncio.sleep(0)
+            auto.activity.start(key, "second", time())
+            second = asyncio.create_task(auto.flush())
+            await asyncio.sleep(0)
+            assert auto.lock.locked() and writes == 1 and not second.done()
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            await second
+        assert auto.activity.dropped == 0 and not auto.activity.pending
+        with sqlite3.connect(auto.history.path) as db:
+            assert db.execute("SELECT COUNT(*) FROM activity").fetchone()[0] == 3
+            assert db.execute("SELECT SUM(n) FROM daily").fetchone()[0] == 3
+            assert db.execute("SELECT COUNT(*) FROM notices").fetchone()[0] == 1
+            assert (
+                db.execute(
+                    "SELECT seconds FROM coverage WHERE entity=?", (key,)
+                ).fetchone()[0]
+                == 0
+            )
+        await hass.async_block_till_done()
+
+    asyncio.run(exercise())
+
+
+def test_executor_cancel_before_write_restores_automation_batch(tmp_path):
+    from time import time
+
+    from custom_components.ha_vantage_point.automation_monitor import AutomationMonitor
+    from custom_components.ha_vantage_point.monitor import Monitor
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        auto = AutomationMonitor(hass, Monitor(), {})
+        key = "automation.demo"
+        hass.states.async_set(key, "on")
+        auto.activity.start(key, "first", time())
+        batch = list(auto.activity.pending)
+        with patch.object(
+            hass, "async_add_executor_job", side_effect=asyncio.CancelledError
+        ):
+            with pytest.raises(asyncio.CancelledError):
+                await auto.flush()
+        assert list(auto.activity.pending) == batch
+        assert key in auto.activity.resets and auto.activity.dropped == 0
+        await auto.flush()
+        assert auto.healthy and not auto.activity.pending
+        with sqlite3.connect(auto.history.path) as db:
+            assert db.execute("SELECT COUNT(*) FROM activity").fetchone()[0] == 1
+        await hass.async_block_till_done()
+
+    asyncio.run(exercise())
+
+
+def test_failed_worker_and_final_flush_on_unload(tmp_path):
+    from time import time
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        hass.http = SimpleNamespace(async_register_static_paths=AsyncMock())
+        hass.config_entries = Mock()
+        hass.config_entries.async_forward_entry_setups = AsyncMock()
+        hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+        await integration.async_setup(hass, {})
+        cleanup = []
+        entry = SimpleNamespace(
+            entry_id="test", options={}, async_on_unload=cleanup.append
+        )
+        assert await integration.async_setup_entry(hass, entry)
+        runtime = entry.runtime_data
+        await runtime.intel_task
+
+        async def fail():
+            raise RuntimeError("PRIVATE WORKER DATA")
+
+        runtime.intel_task = asyncio.create_task(fail())
+        await asyncio.sleep(0)
+        runtime.monitor.increment("runs")
+        runtime.automations.activity.start("automation.demo", "test", time())
+        # Even an unrelated final writer failure must not skip the other writers.
+        with patch.object(
+            runtime, "_flush_history", side_effect=OSError("PRIVATE PATH")
+        ):
+            assert await integration.async_unload_entry(hass, entry)
+        for callback in cleanup:
+            callback()
+        assert (
+            not runtime.active
+            and runtime.automations.closed
+            and runtime.cerberus.closed
+        )
+        assert runtime.monitor not in logging.getLogger().handlers
+        assert runtime.close_task.done()
+        with sqlite3.connect(runtime.automations.history.path) as db:
+            assert db.execute("SELECT COUNT(*) FROM activity").fetchone()[0] == 1
+        with sqlite3.connect(runtime.cerberus.history.path) as db:
+            assert (
+                db.execute(
+                    "SELECT kind FROM samples ORDER BY ts DESC LIMIT 1"
+                ).fetchone()[0]
+                == "stop"
+            )
+            count = db.execute("SELECT COUNT(*) FROM samples").fetchone()[0]
+        await runtime.async_close()
+        with sqlite3.connect(runtime.cerberus.history.path) as db:
+            assert db.execute("SELECT COUNT(*) FROM samples").fetchone()[0] == count
+        await hass.async_block_till_done()
 
     asyncio.run(exercise())

@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import automation_totals as totals
+from .private_storage import private_database
 from .pruning import storage
 
 DB_NAME = "ha_vantage_point_automations.db"
@@ -169,29 +170,47 @@ MUTED = """EXISTS (SELECT 1 FROM rules r WHERE r.feature=activity.kind
 
 
 def review_counts(db, start, now):
-    """Classify retained details before grouping, with ignore taking precedence."""
-    result = {}
-    for key in ("errors", "bursts", "conflicts"):
-        result[key] = {
-            status: {"count": 0, "entities": set()}
+    """Classify retained details once; count distinct participants in SQLite."""
+    result = {
+        key: {
+            status: {"count": 0, "automations": 0}
             for status in ("open", "ignored", "handled")
         }
+        for key in ("errors", "bursts", "conflicts")
+    }
+    # Keep memory proportional to the grouped results, not the number of conflict
+    # pairs. Most installations have no active suppressions or acknowledgements.
+    muted = db.execute(
+        "SELECT 1 FROM rules WHERE value=0 AND (expires IS NULL OR expires>?) LIMIT 1",
+        (now,),
+    ).fetchone()
+    ack = db.execute("SELECT 1 FROM acknowledged LIMIT 1").fetchone()
+    cases, params = [], []
+    if muted:
+        cases.append(f"WHEN {MUTED} THEN 'ignored'")
+        params.append(now)
+    if ack:
+        cases.append("WHEN id IN (SELECT id FROM acknowledged) THEN 'handled'")
+    status = "CASE " + " ".join(cases) + " ELSE 'open' END" if cases else "'open'"
     rows = db.execute(
-        f"""SELECT kind,entity,other,CASE WHEN {MUTED} THEN 'ignored'
-              WHEN id IN (SELECT id FROM acknowledged) THEN 'handled' ELSE 'open' END AS status,
-              count(*) FROM activity WHERE kind!='start' AND ts BETWEEN ? AND ?
-              GROUP BY 1,2,3,4""",
-        (now, start, now),
+        f"""WITH classified AS MATERIALIZED (
+                SELECT kind,entity,other,{status} AS status
+                FROM activity WHERE kind!='start' AND ts BETWEEN ? AND ?
+            ), counts AS (
+                SELECT kind,status,count(*) AS n FROM classified GROUP BY 1,2
+            ), participants AS (
+                SELECT kind,status,entity FROM classified
+                UNION SELECT kind,status,other FROM classified
+                WHERE kind='conflict' AND other IS NOT NULL AND other!=''
+            ), unique_counts AS (
+                SELECT kind,status,count(*) AS n FROM participants GROUP BY 1,2
+            )
+            SELECT counts.kind,counts.status,counts.n,unique_counts.n
+            FROM counts JOIN unique_counts USING(kind,status)""",
+        [*params, start, now],
     )
-    for kind, entity, other, status, count in rows:
-        part = result[kind + "s"][status]
-        part["count"] += count
-        part["entities"].add(entity)
-        if kind == "conflict" and other:
-            part["entities"].add(other)
-    for groups in result.values():
-        for part in groups.values():
-            part["automations"] = len(part.pop("entities"))
+    for kind, entity_status, count, entities in rows:
+        result[kind + "s"][entity_status] = {"count": count, "automations": entities}
     return result
 
 
@@ -205,9 +224,7 @@ class AutomationHistory:
         self.notice_excluded = set()
 
     def write(self, rows, enabled, resets, now):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        if not self.path.exists():
-            self.path.touch(mode=0o600, exist_ok=True)
+        private_database(self.path)
         elapsed = now - self.previous if self.previous is not None else 0
         if not 0 <= elapsed <= 120:
             elapsed = 0
@@ -242,9 +259,10 @@ class AutomationHistory:
             totals.prepare(db)
             if self.notice_kinds:
                 db.executemany(
-                    "INSERT OR IGNORE INTO notices VALUES(?,?,?,?)",
+                    """INSERT OR IGNORE INTO notices SELECT ?,?,?,?
+                        WHERE NOT EXISTS (SELECT 1 FROM activity WHERE id=?)""",
                     [
-                        (r[0], r[2], r[3], r[1])
+                        (r[0], r[2], r[3], r[1], r[0])
                         for r in rows
                         if r[3] in self.notice_kinds
                     ],
@@ -434,8 +452,23 @@ class AutomationHistory:
                     value=value, expires=utc(end) if end else None
                 )
             coverage = {r["entity"]: r for r in db.execute("SELECT * FROM coverage")}
-            counts, peers = totals.statistics(
-                db, start, now, origin, step, buckets, days == 365
+            compact = query.get("compact", False) and view not in (
+                "activity",
+                "inventory",
+            )
+            counts, peers = (
+                ({}, set())
+                if compact
+                else totals.statistics(
+                    db,
+                    start,
+                    now,
+                    origin,
+                    step,
+                    buckets,
+                    days == 365,
+                    include_peers=view == "activity",
+                )
             )
             trimmed = db.execute(
                 "SELECT trimmed FROM limits WHERE trimmed>=?", (start,)
@@ -476,6 +509,8 @@ class AutomationHistory:
                 k: sum(r[k] for r in counts.values())
                 for k in ("starts", "errors", "bursts", "conflicts")
             }
+            if compact:
+                summary.clear()
             if view == "activity":
                 summary["review_counts"] = review_counts(db, start, now)
                 # Totals count events. The subtitle counts distinct participants
@@ -539,31 +574,73 @@ class AutomationHistory:
                         "(matches(entity) OR matches(other) OR matches(target))"
                     )
                 where = " AND ".join(clauses)
-                base = (
-                    "SELECT *,rowid AS seq,id IN (SELECT id FROM acknowledged) AS handled FROM activity WHERE "
-                    + where
-                )
+                handled = "id IN (SELECT id FROM acknowledged)"
+                direction = "CASE WHEN kind='conflict' THEN substr(detail,1,instr(detail,'·')-1) ELSE detail END"
+                base = f"SELECT *,rowid AS seq,{handled} AS handled FROM activity WHERE {where}"
                 if query.get("grouped", False):
-                    # Group before pagination. Keep opposite directions and review states separate.
-                    base = (
-                        """WITH matched AS ("""
-                        + base
-                        + """), ranked AS (
-                        SELECT *,count(*) OVER grp AS occurrences,min(ts) OVER grp AS first_ts,
-                        row_number() OVER (grp ORDER BY ts DESC,seq DESC) AS position
-                        FROM matched WINDOW grp AS (PARTITION BY entity,kind,other,target,handled,
-                        CASE WHEN kind='conflict' THEN substr(detail,1,instr(detail,'·')-1) ELSE detail END)
-                    ) SELECT * FROM ranked WHERE position=1"""
+                    # Aggregate without ranking every finding twice. Only look up the
+                    # newest full record (including its original detail) for visible groups.
+                    group_sql = f"""SELECT entity,kind,other,target,{handled} AS handled,
+                        {direction} AS direction,count(*) AS occurrences,min(ts) AS first_ts,
+                        max(ts) AS latest,count(*) OVER () AS total_groups
+                        FROM activity WHERE {where} GROUP BY 1,2,3,4,5,6
+                        ORDER BY latest DESC,entity,kind,other,target,handled,direction"""
+                    groups = db.execute(
+                        group_sql + " LIMIT 25 OFFSET ?", [*params, page * 25]
+                    ).fetchall()
+                    if not groups and page:
+                        total = db.execute(
+                            f"SELECT count(*) FROM (SELECT 1 FROM activity WHERE {where} "
+                            f"GROUP BY entity,kind,other,target,{handled},{direction})",
+                            params,
+                        ).fetchone()[0]
+                        page = max(0, (total - 1) // 25)
+                        groups = db.execute(
+                            group_sql + " LIMIT 25 OFFSET ?", [*params, page * 25]
+                        ).fetchall()
+                    total = groups[0]["total_groups"] if groups else 0
+                    rows = []
+                    for group in groups:
+                        row = db.execute(
+                            f"""SELECT *,rowid AS seq,{handled} AS handled FROM activity
+                                WHERE {where} AND ts=? AND entity IS ? AND kind IS ?
+                                AND other IS ? AND target IS ? AND ({handled}) IS ?
+                                AND ({direction}) IS ?
+                                ORDER BY rowid DESC LIMIT 1""",
+                            [
+                                *params,
+                                *[
+                                    group[k]
+                                    for k in (
+                                        "latest",
+                                        "entity",
+                                        "kind",
+                                        "other",
+                                        "target",
+                                        "handled",
+                                        "direction",
+                                    )
+                                ],
+                            ],
+                        ).fetchone()
+                        rows.append(
+                            dict(
+                                row,
+                                occurrences=group["occurrences"],
+                                first_ts=group["first_ts"],
+                            )
+                        )
+                else:
+                    total = db.execute(
+                        f"SELECT count(*) FROM activity WHERE {where}", params
+                    ).fetchone()[0]
+                    page = min(page, max(0, (total - 1) // 25))
+                    rows = db.execute(
+                        base + " ORDER BY ts DESC,seq DESC LIMIT 25 OFFSET ?",
+                        [*params, page * 25],
                     )
-                total = db.execute(
-                    "SELECT count(*) FROM (" + base + ")", params
-                ).fetchone()[0]
-                page = min(page, max(0, (total - 1) // 25))
                 items = []
-                for row in db.execute(
-                    base + " ORDER BY ts DESC,seq DESC LIMIT 25 OFFSET ?",
-                    [*params, page * 25],
-                ):
+                for row in rows:
                     r = dict(row)
                     r.pop("seq")
                     r.pop("position", None)
@@ -618,7 +695,7 @@ class AutomationHistory:
             page_size=25,
             total=total,
             trimmed=bool(trimmed),
-            trend={"bucket_seconds": step, "buckets": buckets},
+            trend={"bucket_seconds": step, "buckets": [] if compact else buckets},
         )
 
     def remove(self):

@@ -85,7 +85,9 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
         opts = self.config_entry.options
         if user_input is not None:
             values = {k: int(user_input[k]) for k in FIELDS}
-            return self._save_alert_options(values)
+            if all(low <= values[k] <= high for k, (_, low, high) in FIELDS.items()):
+                return self._save_alert_options(values)
+            raise vol.Invalid("Invalid storage limit")
         schema = {
             vol.Required(k, default=opts.get(k, default)): NumberSelector(
                 NumberSelectorConfig(

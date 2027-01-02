@@ -9,6 +9,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.exceptions import HomeAssistantError
 
 from . import cerberus_dashboard, cerberus_tests, diagnostics
+from .async_util import finish
 from .automation_data import ID
 from .automation_data import TYPES as AUTO_TYPES
 from .automation_data import VIEWS as AUTO_VIEWS
@@ -59,7 +60,10 @@ async def websocket_dashboard(hass, connection, msg):
         return
     query = {key: value for key, value in msg.items() if key not in ("id", "type")}
     try:
-        result = await runtime.async_dashboard(query)
+        async with runtime.report_slots:
+            if not runtime.active:
+                raise HomeAssistantError("Not loaded")
+            result = await runtime.async_dashboard(query)
     except HomeAssistantError:
         connection.send_error(
             msg["id"], "unavailable", "Security history is unavailable"
@@ -117,13 +121,14 @@ async def websocket_test_notification(hass, connection, msg):
         vol.Optional("days", default=7): vol.In((1, 7, 30, 90, 365)),
         vol.Optional("kind", default="all"): vol.In(AUTO_TYPES),
         vol.Optional("grouped", default=False): bool,
+        vol.Optional("compact", default=False): bool,
         vol.Optional("review", default="all"): vol.In(
             ("all", "open", "handled", "ignored")
         ),
         vol.Optional("order", default="starts"): vol.In(
             ("starts", "name", "errors", "bursts", "conflicts")
         ),
-        vol.Optional("page", default=0): vol.All(int, vol.Range(min=0, max=4000)),
+        vol.Optional("page", default=0): vol.All(int, vol.Range(min=0, max=MAX_PAGE)),
         vol.Optional("idle", default=30): vol.In((30, 90)),
         vol.Optional("search", default=""): vol.All(str, vol.Length(max=128)),
     }
@@ -136,7 +141,10 @@ async def websocket_automations(hass, connection, msg):
         connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
         return
     try:
-        result = await runtime.automations.flush(msg)
+        async with runtime.report_slots:
+            if not runtime.active:
+                raise HomeAssistantError("Not loaded")
+            result = await runtime.automations.flush(msg)
         result["notification_status"] = (
             runtime.auto_alerts.blocked() or runtime.auto_alerts.status
         )
@@ -224,10 +232,11 @@ async def websocket_rule(hass, connection, msg):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/system_dashboard",
+        vol.Optional("compact", default=False): bool,
         vol.Optional("view", default="overview"): vol.In(SYS_VIEWS),
         vol.Optional("days", default=7): vol.In((1, 7, 30, 90)),
         vol.Optional("search", default=""): vol.All(str, vol.Length(max=128)),
-        vol.Optional("page", default=0): vol.All(int, vol.Range(min=0, max=4000)),
+        vol.Optional("page", default=0): vol.All(int, vol.Range(min=0, max=MAX_PAGE)),
         vol.Optional("filter", default="all"): vol.In(
             (
                 "all",
@@ -286,7 +295,10 @@ async def websocket_system(hass, connection, msg):
         connection.send_error(msg["id"], "invalid_format", "Invalid review")
         return
     try:
-        result = await runtime.async_system(msg)
+        async with runtime.report_slots:
+            if not runtime.active:
+                raise HomeAssistantError("Not loaded")
+            result = await runtime.async_system(msg)
     except HomeAssistantError:
         connection.send_error(msg["id"], "unavailable", "System history unavailable")
         return
@@ -308,9 +320,14 @@ async def websocket_cerberus(hass, connection, msg):
     if runtime is None:
         connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
         return
-    connection.send_result(
-        msg["id"], await cerberus_dashboard.dashboard(hass, runtime.cerberus, msg)
-    )
+    async with runtime.report_slots:
+        if not runtime.active:
+            connection.send_error(
+                msg["id"], "not_loaded", "HA Vantage Point is not loaded"
+            )
+            return
+        result = await finish(cerberus_dashboard.dashboard(hass, runtime.cerberus, msg))
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -409,7 +426,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=selftest1",
+                "module_url": f"{ASSET_PATH}/panel.js?v=release-hardening1",
                 "embed_iframe": False,
                 "trust_external": False,
             }

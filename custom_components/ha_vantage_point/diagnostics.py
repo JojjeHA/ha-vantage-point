@@ -6,6 +6,7 @@ from homeassistant.const import __version__ as core_version
 
 from .cerberus import LEVELS, MODULES, stamp
 from .cerberus_alerts import CHECKS
+from .const import VERSION
 
 FIELDS = (
     "records",
@@ -16,6 +17,8 @@ FIELDS = (
     "removed_age",
     "removed_capacity",
     "bytes",
+    "used_bytes",
+    "reusable_bytes",
     "daily_rows",
     "unavailable",
 )
@@ -39,6 +42,7 @@ def snapshot(watch):
         schema=1,
         generated_utc=stamp(time()),
         core=core_version,
+        integration_version=VERSION,
         health=overall["health"] if watch.started else "unknown",
         modules={k: modules[k] for k in MODULES} if watch.started else {},
         checks={
