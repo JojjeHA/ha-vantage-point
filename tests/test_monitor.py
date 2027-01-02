@@ -1749,3 +1749,65 @@ def test_cerberus_review_and_notifications(tmp_path):
         assert (
             alerts.update(db, {"cerberus.notification": 2}, 88406, opts, True)[1] == []
         )
+
+
+def test_meshcore_open_cards(tmp_path):
+    mod = _automation_data()
+    now = 1800000000
+    store = mod.AutomationHistory(tmp_path / "mesh.db")
+    a, b = "automation.meshcore", "automation.other"
+    rows = [(str(i), now, a, "burst", None, None, "10") for i in range(7)]
+    rows.extend(
+        [
+            ("pair", now, b, "conflict", a, "light.test", "on → off"),
+            ("err", now, a, "error", None, None, None),
+        ]
+    )
+    store.write(rows, {a, b}, set(), now)
+
+    def cards(at=now):
+        summary = store.report({}, {"view": "activity", "days": 365}, at)["summary"]
+        for metric, groups in summary["review_counts"].items():
+            opened = store.report(
+                {},
+                {
+                    "view": "findings",
+                    "days": 365,
+                    "review": "open",
+                    "kind": metric[:-1],
+                },
+                at,
+            )
+            assert groups["open"]["count"] == opened["total"]
+        return summary["review_counts"]
+
+    assert cards()["bursts"]["open"] == dict(count=7, automations=1)
+    store.change_rule(a, "burst", 0, 1, now)
+    store.change_rule(a, "conflict", 0, 0, now)
+    store.manage("ack", "err")
+    selected = cards()
+    assert selected["bursts"]["open"] == dict(count=0, automations=0)
+    assert selected["bursts"]["ignored"] == dict(count=7, automations=1)
+    assert selected["conflicts"]["ignored"] == dict(count=1, automations=2)
+    assert selected["errors"]["handled"]["count"] == 1
+    store.manage("ack", "0")
+    assert cards()["bursts"]["handled"]["count"] == 0
+    assert cards(now + 86400)["bursts"]["open"]["count"] == 6
+    store.manage("reopen", "err")
+    assert cards()["errors"]["open"]["count"] == 1
+    store.change_rule(a, "burst", -1, 0, now)
+    assert cards()["bursts"]["open"]["count"] == 6
+    store.manage("delete", "1")
+    assert cards()["bursts"]["open"]["count"] == 5
+
+
+def test_isolated_watchdog_tools(tmp_path):
+    tools = import_module("vantage_test.cerberus_tests")
+    assert not tools.probes(tmp_path)["automation"]
+    assert not list(tmp_path.iterdir())
+    before = tools.simulate(["warning", "ack", "critical", "mute", "recover"])
+    assert before[1]["ack"] and not before[2]["ack"]
+    assert before[-1]["muted"] and before[-1]["notice"] is None
+    assert tools.simulate(["warning", "mute", "expire"])[-1]["muted"] is False
+    with pytest.raises(ValueError):
+        tools.simulate(["ack"])

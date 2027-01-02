@@ -162,6 +162,39 @@ class Activity:
             bounded(self.targets, target, (entity, action, ts))
 
 
+MUTED = """EXISTS (SELECT 1 FROM rules r WHERE r.feature=activity.kind
+                        AND r.value=0 AND (r.expires IS NULL OR r.expires>?)
+                        AND (r.entity=activity.entity OR
+                            (activity.kind='conflict' AND r.entity=activity.other)))"""
+
+
+def review_counts(db, start, now):
+    """Classify retained details before grouping, with ignore taking precedence."""
+    result = {}
+    for key in ("errors", "bursts", "conflicts"):
+        result[key] = {
+            status: {"count": 0, "entities": set()}
+            for status in ("open", "ignored", "handled")
+        }
+    rows = db.execute(
+        f"""SELECT kind,entity,other,CASE WHEN {MUTED} THEN 'ignored'
+              WHEN id IN (SELECT id FROM acknowledged) THEN 'handled' ELSE 'open' END AS status,
+              count(*) FROM activity WHERE kind!='start' AND ts BETWEEN ? AND ?
+              GROUP BY 1,2,3,4""",
+        (now, start, now),
+    )
+    for kind, entity, other, status, count in rows:
+        part = result[kind + "s"][status]
+        part["count"] += count
+        part["entities"].add(entity)
+        if kind == "conflict" and other:
+            part["entities"].add(other)
+    for groups in result.values():
+        for part in groups.values():
+            part["automations"] = len(part.pop("entities"))
+    return result
+
+
 class AutomationHistory:
     def __init__(self, path, options=None):
         self.options = options
@@ -444,6 +477,7 @@ class AutomationHistory:
                 for k in ("starts", "errors", "bursts", "conflicts")
             }
             if view == "activity":
+                summary["review_counts"] = review_counts(db, start, now)
                 # Totals count events. The subtitle counts distinct participants
                 # across the entire period, including historical entity IDs.
                 unique = {
@@ -480,11 +514,7 @@ class AutomationHistory:
                 if status in ("open", "ignored"):
                     # Resolve active suppressions before grouping and paging. A custom
                     # threshold is still monitored. Either side can mute a conflict.
-                    muted = """EXISTS (SELECT 1 FROM rules r WHERE r.feature=activity.kind
-                        AND r.value=0 AND (r.expires IS NULL OR r.expires>?)
-                        AND (r.entity=activity.entity OR
-                            (activity.kind='conflict' AND r.entity=activity.other)))"""
-                    clauses.append(("NOT " if status == "open" else "") + muted)
+                    clauses.append(("NOT " if status == "open" else "") + MUTED)
                     params.append(now)
                 if status in ("open", "handled"):
                     clauses.append(

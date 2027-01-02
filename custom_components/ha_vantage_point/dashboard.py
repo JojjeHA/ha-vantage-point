@@ -8,7 +8,7 @@ from homeassistant.components import frontend, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.exceptions import HomeAssistantError
 
-from . import cerberus_dashboard
+from . import cerberus_dashboard, cerberus_tests, diagnostics
 from .automation_data import ID
 from .automation_data import TYPES as AUTO_TYPES
 from .automation_data import VIEWS as AUTO_VIEWS
@@ -337,6 +337,40 @@ async def websocket_cerberus_review(hass, connection, msg):
     connection.send_result(msg["id"], {"changed": True})
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cerberus_tools",
+        vol.Required("tool"): vol.In(("test", "simulate", "export")),
+        vol.Optional("steps", default=list): vol.All(
+            [vol.In(cerberus_tests.ACTIONS)], vol.Length(max=24)
+        ),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_cerberus_tools(hass, connection, msg):
+    runtime = hass.data.get(DOMAIN)
+    if runtime is None:
+        connection.send_error(msg["id"], "not_loaded", "HA Vantage Point is not loaded")
+        return
+    watch = runtime.cerberus
+    try:
+        if msg["tool"] == "export":
+            result = diagnostics.snapshot(watch)
+        elif msg["tool"] == "test":
+            result = await hass.async_add_executor_job(
+                cerberus_tests.probes, watch.history.folder
+            )
+        else:
+            result = await hass.async_add_executor_job(
+                cerberus_tests.simulate, msg["steps"]
+            )
+    except (OSError, ValueError, sqlite3.Error):
+        connection.send_error(msg["id"], "unavailable", "Cerberus tool unavailable")
+        return
+    connection.send_result(msg["id"], result)
+
+
 async def async_setup_dashboard(hass):
     """Expose only bundled static frontend assets; no data is served statically."""
     root = Path(__file__).parent
@@ -356,6 +390,7 @@ async def async_setup_dashboard(hass):
     websocket_api.async_register_command(hass, websocket_dashboard)
     websocket_api.async_register_command(hass, websocket_system)
     websocket_api.async_register_command(hass, websocket_cerberus)
+    websocket_api.async_register_command(hass, websocket_cerberus_tools)
     websocket_api.async_register_command(hass, websocket_cerberus_review)
     websocket_api.async_register_command(hass, websocket_automations)
     websocket_api.async_register_command(hass, websocket_review)
@@ -374,7 +409,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=wdalerts1",
+                "module_url": f"{ASSET_PATH}/panel.js?v=selftest1",
                 "embed_iframe": False,
                 "trust_external": False,
             }

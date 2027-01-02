@@ -639,9 +639,56 @@ def test_dashboard_admin_endpoint_and_panel(tmp_path):
 
         from custom_components.ha_vantage_point.dashboard import (
             websocket_cerberus,
+            websocket_cerberus_tools,
             websocket_system,
         )
 
+        tool = {"type": DOMAIN + "/cerberus_tools", "tool": "test", "id": 14}
+        with pytest.raises(Unauthorized):
+            websocket_cerberus_tools(
+                hass,
+                SimpleNamespace(user=None),
+                websocket_cerberus_tools._ws_schema(tool),
+            )
+        for steps in [["warning"] * 25, ["other"]]:
+            with pytest.raises(vol.Invalid):
+                websocket_cerberus_tools._ws_schema({**tool, "steps": steps})
+
+        async def run_tool(name, steps):
+            done = asyncio.Event()
+            conn = Mock()
+            conn.user = SimpleNamespace(is_admin=True)
+            conn.send_result.side_effect = lambda *_: done.set()
+            conn.async_handle_exception.side_effect = lambda *_: done.set()
+            conn.send_error.side_effect = lambda *_: done.set()
+            websocket_cerberus_tools(
+                hass,
+                conn,
+                websocket_cerberus_tools._ws_schema(
+                    {**tool, "tool": name, "steps": steps}
+                ),
+            )
+            await asyncio.wait_for(done.wait(), 3)
+            assert conn.send_result.called
+            return conn.send_result.call_args.args[1]
+
+        watch = entry.runtime_data.cerberus
+        baseline = watch.history.path.read_bytes()
+        checks = await run_tool("test", [])
+        assert len(checks) == 8 and all(checks.values()), checks
+        simulation = await run_tool("simulate", ["warning", "ack", "reopen", "recover"])
+        assert simulation[-1]["notice"] == "recovered"
+        watch.report["security"]["private"] = "SECRET"
+        export = await run_tool("export", [])
+        from custom_components.ha_vantage_point.diagnostics import (
+            async_get_config_entry_diagnostics,
+        )
+
+        native = await async_get_config_entry_diagnostics(hass, entry)
+        assert export["storage"] == native["storage"]
+        assert "SECRET" not in repr(export) and "8.8.8.8" not in repr(export)
+        del watch.report["security"]["private"]
+        assert watch.history.path.read_bytes() == baseline
         wd = {"type": DOMAIN + "/cerberus_dashboard", "id": 13}
         with pytest.raises(Unauthorized):
             websocket_cerberus(
