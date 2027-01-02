@@ -11,12 +11,33 @@ from uuid import uuid4
 from . import system_alerts as alerts
 from .private_storage import private_database
 from .pruning import record_pruning, storage
+from .system_classification import CATEGORIES, classify, routine_warning
 
 DB_NAME = "ha_vantage_point_system.sqlite"
 LIMIT = 50000
 ISSUES = ("reauth", "setup_error", "migration_error", "failed_unload", "setup_retry")
 DOMAIN_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")
 VIEWS = ("overview", "incidents", "integrations", "timeline", "records", "sysMuted")
+LOG_KINDS = ("warning", "error", "critical")
+WARNINGS_OPTION = "sys_warnings"
+
+
+def valid_group(key):
+    parts = key.split(":")
+    if len(parts) != 3:
+        return False
+    source, kind, category = parts
+    prefix, _, domain = source.partition(".")
+    return (
+        prefix in ("core", "ha", "custom")
+        and bool(DOMAIN_RE.fullmatch(domain))
+        and kind in LOG_KINDS
+        and category in CATEGORIES
+    )
+
+
+def warnings_enabled(options):
+    return (options or {}).get(WARNINGS_OPTION) is True
 
 
 def iso(ts):
@@ -37,52 +58,15 @@ def log_event(record):
     else:
         prefix, domain = "core.", parts[1]
     source = prefix + (domain if DOMAIN_RE.fullmatch(domain) else "other")
-    category = "other"
-    if isinstance(record.exc_info, tuple) and len(record.exc_info) >= 2:
-        exc = record.exc_info[1]
-        if isinstance(exc, TimeoutError):
-            category = "timeout"
-        elif isinstance(exc, ConnectionError):
-            category = "connection"
-        elif isinstance(exc, PermissionError):
-            category = "permission"
-        elif isinstance(exc, OSError):
-            category = "osError"
-        elif isinstance(exc, (TypeError, ValueError, KeyError)):
-            category = "invalidData"
-    if category == "other" and type(record.msg) is str:
-        # Only examine bounded template text and primitive interpolation arguments.
-        text = record.msg[:1024].lower()
-        if type(record.args) is tuple:
-            text += (
-                " "
-                + " ".join(
-                    str(x)[:128]
-                    for x in record.args[:4]
-                    if type(x) is str or (type(x) is int and 100 <= x <= 599)
-                ).lower()
-            )
-        for label, pattern in (
-            ("rateLimit", r"\b429\b|too many requests|rate.limit|quota exceeded"),
-            (
-                "authentication",
-                r"\b(?:401|403)\b|forbidden|unauthori[sz]ed|authentication failed|invalid (?:token|credentials)|reauth|expired token",
-            ),
-            ("timeout", r"timeout|timed out|time out"),
-            (
-                "connection",
-                r"connect(?:ion|ing)? (?:failed|refused|reset|error)|cannot connect|unable to connect|network is unreachable|name resolution|dns error|failed to connect",
-            ),
-            ("apiFailure", r"api error|bad gateway|service unavailable|\b50[0234]\b"),
-        ):
-            if re.search(pattern, text):
-                category = label
-                break
     return event(
         record.created,
-        "critical" if record.levelno >= logging.CRITICAL else "error",
+        "critical"
+        if record.levelno >= logging.CRITICAL
+        else "error"
+        if record.levelno >= logging.ERROR
+        else "warning",
         source,
-        category,
+        classify(record),
     )
 
 
@@ -175,11 +159,23 @@ class SystemHistory:
                     )
             days, limit = storage(self.options, "system", LIMIT)
             age = db.execute("DELETE FROM events WHERE ts<?", (now - days * 86400,))
-            cap = db.execute(
-                "DELETE FROM events WHERE rowid IN (SELECT rowid FROM events ORDER BY ts DESC,rowid DESC LIMIT -1 OFFSET ?)",
-                (limit,),
+            excess = max(
+                0, db.execute("SELECT count(*) FROM events").fetchone()[0] - limit
             )
-            record_pruning(db, age.rowcount, cap.rowcount)
+            # A warning burst must not evict error/health observations that fit
+            # within the previous row budget. Age pruning still applies to all.
+            removed = 0
+            if excess:
+                removed = db.execute(
+                    "DELETE FROM events WHERE rowid IN (SELECT rowid FROM events WHERE kind='warning' ORDER BY ts,rowid LIMIT ?)",
+                    (excess,),
+                ).rowcount
+                if removed < excess:
+                    removed += db.execute(
+                        "DELETE FROM events WHERE rowid IN (SELECT rowid FROM events ORDER BY ts,rowid LIMIT ?)",
+                        (excess - removed,),
+                    ).rowcount
+            record_pruning(db, age.rowcount, removed)
             alerts.collect(db, batch, now, self.opts, self.ready_at)
             db.execute("DELETE FROM muted WHERE expires<=?", (now,))
             if query is None:
@@ -194,13 +190,14 @@ class SystemHistory:
         since = now - days * 86400
         step = 3600 if days == 1 else 86400
         buckets = {
-            x: {"time_utc": iso(x * step), "failures": 0, "bans": 0}
+            x: {"time_utc": iso(x * step), "failures": 0, "bans": 0, "warnings": 0}
             for x in range(int(since // step), int(now // step) + 1)
         }
         groups = {}
         totals = {
             "error": 0,
             "critical": 0,
+            "warning": 0,
             "attention": sum(s in ISSUES for s in states.values()),
         }
         search = q.get("search", "").strip().lower()
@@ -209,7 +206,7 @@ class SystemHistory:
         if not compact or view == "incidents":
             for name, kind, detail, count, first, last in db.execute(
                 """SELECT source,kind,detail,count(*),min(ts),max(ts)
-                   FROM events WHERE ts BETWEEN ? AND ? AND kind IN ('error','critical')
+                   FROM events WHERE ts BETWEEN ? AND ? AND kind IN ('warning','error','critical')
                    GROUP BY source,kind,detail ORDER BY max(ts) DESC,max(rowid) DESC""",
                 (since, now),
             ):
@@ -227,17 +224,21 @@ class SystemHistory:
         if not compact:
             for bucket, kind, count in db.execute(
                 """SELECT CAST(ts/? AS INTEGER),kind,count(*) FROM events
-                   WHERE ts BETWEEN ? AND ? AND kind IN ('error','critical')
+                   WHERE ts BETWEEN ? AND ? AND kind IN ('warning','error','critical')
                    GROUP BY 1,2""",
                 (step, since, now),
             ):
-                buckets[bucket]["bans" if kind == "critical" else "failures"] = count
+                buckets[bucket][
+                    {"critical": "bans", "error": "failures", "warning": "warnings"}[
+                        kind
+                    ]
+                ] = count
         earlier = set()
         if view in ("overview", "incidents"):
             earlier = {
                 f"{name}:{kind}:{detail}"
                 for name, kind, detail in db.execute(
-                    "SELECT DISTINCT source,kind,detail FROM events WHERE ts<? AND kind IN ('error','critical')",
+                    "SELECT DISTINCT source,kind,detail FROM events WHERE ts<? AND kind IN ('warning','error','critical')",
                     (since,),
                 )
             }
@@ -261,18 +262,33 @@ class SystemHistory:
             if view == "integrations"
             else {}
         )
-        if key := q.get("mark"):
-            if q.get("known"):
-                if key in groups:
-                    db.execute("INSERT OR IGNORE INTO known VALUES(?)", (key,))
+        review = None
+        if (key := q.get("mark")) is not None:
+            desired = q.get("known")
+            if view == "incidents" and type(desired) is bool and valid_group(key):
+                if desired:
+                    # Check all retained observations, independent of the current
+                    # period/filter/page. Repeated clicks are idempotent.
+                    db.execute(
+                        """INSERT OR IGNORE INTO known SELECT ? WHERE EXISTS(
+                           SELECT 1 FROM events WHERE source=? AND kind=? AND detail=?)""",
+                        (key, *key.split(":")),
+                    )
+                else:
+                    db.execute("DELETE FROM known WHERE key=?", (key,))
+                saved = (
+                    db.execute("SELECT 1 FROM known WHERE key=?", (key,)).fetchone()
+                    is not None
+                )
+                review = {"key": key, "known": saved, "saved": saved == desired}
             else:
-                db.execute("DELETE FROM known WHERE key=?", (key,))
+                review = {"key": key, "known": False, "saved": False}
         known = (
             {r[0] for r in db.execute("SELECT key FROM known")}
             if view in ("overview", "incidents")
             else set()
         )
-        totals["groups"] = len(groups)
+        totals["groups"] = sum(r["kind"] != "warning" for r in groups.values())
         for key, row in groups.items():
             row["fresh"] = key not in earlier
             row["known"] = key in known
@@ -281,13 +297,13 @@ class SystemHistory:
             clauses = ["e.ts BETWEEN ? AND ?"]
             params = [since, now]
             if view == "records":
-                clauses.append("e.kind IN ('error','critical')")
+                clauses.append("e.kind IN ('warning','error','critical')")
                 if search:
                     clauses.append(
                         "instr(lower(e.source || ':' || e.kind || ':' || e.detail),?)>0"
                     )
                     params.append(search)
-                if status in ("error", "critical"):
+                if status in LOG_KINDS:
                     clauses.append("e.kind=?")
                     params.append(status)
                 elif status in ("open", "handled"):
@@ -298,7 +314,7 @@ class SystemHistory:
                 elif status != "all":
                     clauses.append("0")
             else:
-                clauses.append("e.kind NOT IN ('error','critical')")
+                clauses.append("e.kind NOT IN ('warning','error','critical')")
                 if search:
                     clauses.append("instr(lower(e.source || ' ' || e.detail),?)>0")
                     params.append(search)
@@ -357,6 +373,8 @@ class SystemHistory:
         else:
             if view == "incidents" and status == "known":
                 for key in sorted(known - groups.keys()):
+                    if not valid_group(key):
+                        continue
                     name, kind, detail = key.split(":")
                     groups[key] = dict(
                         source=name,
@@ -369,10 +387,11 @@ class SystemHistory:
             rows = [
                 r
                 for k, r in groups.items()
-                if search in k
+                if search in k.lower()
                 and (
                     status == "all"
                     or status == r["kind"]
+                    or (status == "errorGroups" and r["kind"] in ("error", "critical"))
                     or (status == "known" and r["known"])
                     or (status == "unknownGroup" and not r["known"])
                     or (status == "newGroup" and r.get("fresh"))
@@ -380,7 +399,10 @@ class SystemHistory:
                 )
             ]
             if view == "overview":
-                rows = sorted(rows, key=lambda r: -r["count"])[:5]
+                rows = sorted(
+                    (r for r in rows if r["kind"] != "warning"),
+                    key=lambda r: -r["count"],
+                )[:5]
         if view not in ("records", "timeline"):
             total = len(rows)
             page = min(q.get("page", 0), max(0, (total - 1) // 25))
@@ -401,6 +423,8 @@ class SystemHistory:
             page=page,
             page_size=25,
             live=bool(states),
+            warnings_enabled=warnings_enabled(self.options),
+            **({"review": review} if review is not None else {}),
             ready_at=iso(self.ready_at) if now < self.ready_at else None,
         )
 
@@ -408,4 +432,12 @@ class SystemHistory:
 def is_error(record: logging.LogRecord) -> bool:
     return record.levelno >= logging.ERROR and record.name.startswith(
         ("homeassistant.", "custom_components.")
+    )
+
+
+def is_warning(record: logging.LogRecord) -> bool:
+    return (
+        logging.WARNING <= record.levelno < logging.ERROR
+        and record.name.startswith(("homeassistant.", "custom_components."))
+        and not routine_warning(record)
     )

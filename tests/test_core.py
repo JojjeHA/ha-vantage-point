@@ -359,6 +359,7 @@ def test_security_alert_options():
                 "notification_sounds",
                 "automation_monitor",
                 "automation_alerts",
+                "system_monitor",
                 "system_alerts",
                 "cerberus_alerts",
                 "storage",
@@ -392,6 +393,13 @@ def test_security_alert_options():
             assert not wd["wd_enabled"]
             wd["wd_enabled"] = True
             assert (await flow.async_step_cerberus_alerts(wd))["data"]["wd_delay"] == 5
+            monitor_form = await flow.async_step_system_monitor()
+            opts = monitor_form["data_schema"]({})
+            assert opts == {"sys_warnings": False}
+            saved = (await flow.async_step_system_monitor({"sys_warnings": True}))[
+                "data"
+            ]
+            assert saved == {**entry.options, "sys_warnings": True}
             sys_form = await flow.async_step_system_alerts()
             config = sys_form["data_schema"]({})
             assert not config["sys_enabled"]
@@ -759,6 +767,29 @@ def test_dashboard_admin_endpoint_and_panel(tmp_path):
         websocket_system(hass, client, sysmsg)
         await asyncio.wait_for(completed.wait(), 3)
         overview = client.send_result.call_args.args[1]
+        group = "custom.example:error:other"
+
+        async def system_request(**kwargs):
+            completed.clear()
+            client.reset_mock()
+            client.send_result.side_effect = lambda *_: completed.set()
+            client.send_error.side_effect = lambda *_: completed.set()
+            websocket_system(
+                hass, client, websocket_system._ws_schema(dict(sysmsg, **kwargs))
+            )
+            await asyncio.wait_for(completed.wait(), 3)
+            assert not client.send_error.called
+            return client.send_result.call_args.args[1]
+
+        result = await system_request(
+            view="incidents", compact=True, filter="known", mark=group, known=True
+        )
+        assert result["review"] == {"key": group, "known": True, "saved": True}
+        result = await system_request(view="incidents", filter="known", compact=True)
+        assert any(row["key"] == group and row["known"] for row in result["items"])
+        assert (await system_request(view="incidents", mark=group, known=False))[
+            "review"
+        ]["saved"]
         invalid_delete = websocket_system._ws_schema(
             dict(sysmsg, view="records", operation="delete", key="a" * 32)
         )

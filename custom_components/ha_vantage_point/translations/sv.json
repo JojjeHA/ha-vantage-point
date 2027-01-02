@@ -189,7 +189,8 @@
           "automation_alerts": "Automationsnotiser",
           "system_alerts": "Systemnotiser",
           "storage": "Lagring och historik",
-          "cerberus_alerts": "Cerberus-notiser"
+          "cerberus_alerts": "Cerberus-notiser",
+          "system_monitor": "Systemövervakning"
         }
       },
       "security_alerts": {
@@ -325,6 +326,13 @@
           "wd_cooldown": "Minsta tid mellan nya larm för samma kontroll (minuter)"
         },
         "description": "Varningar och kritiska incidenter använder ljudnivån High. Nedsatt hälsa och återställningar använder Medium. Mottagare och tysta timmar hämtas från säkerhetsnotiser. Inga kritiska ljud. Testa från Cerberus → Översikt."
+      },
+      "system_monitor": {
+        "title": "Systemövervakning",
+        "description": "Varningar är avstängda som standard. När de aktiveras sparas nya varningar lokalt, förutom Home Assistants rutinmässiga meddelanden om oprövade anpassade integrationer. Varningar räknas separat och påverkar inte felgränsen för notifieringar. Befintlig historik finns kvar om inställningen stängs av.",
+        "data": {
+          "sys_warnings": "Registrera varningar (WARNING)"
+        }
       }
     },
     "error": {

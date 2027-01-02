@@ -189,7 +189,8 @@
           "automation_alerts": "Automation notifications",
           "system_alerts": "System notifications",
           "storage": "Storage & retention",
-          "cerberus_alerts": "Cerberus notifications"
+          "cerberus_alerts": "Cerberus notifications",
+          "system_monitor": "System monitoring"
         }
       },
       "security_alerts": {
@@ -325,6 +326,13 @@
           "wd_cooldown": "Minimum interval for recurring checks (minutes)"
         },
         "description": "Warnings and critical incidents use High. Degraded health and recoveries use Medium. Uses the destinations and quiet hours saved under Security alerts. No critical sound or bypass. Test from Cerberus → Overview."
+      },
+      "system_monitor": {
+        "title": "System monitoring",
+        "description": "Warnings are off by default. When enabled, new warnings are stored locally except Home Assistant's routine notices about untested custom integrations. Warnings are counted separately and do not affect error notification thresholds. Existing warning history remains when disabled.",
+        "data": {
+          "sys_warnings": "Record warnings (WARNING)"
+        }
       }
     },
     "error": {

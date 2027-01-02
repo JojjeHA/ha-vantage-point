@@ -87,6 +87,28 @@ const TEXT = {
     incidents: "Incidents",
     integrations: "Integrations",
     timeline: "Timeline",
+    sysWarnings: "Warnings",
+    sysWarning: "Warning",
+    sysWarningsOff: "Warning capture off",
+    sysActivity: "System log activity",
+    errorGroups: "Errors and critical",
+    sysKnownSaved: "Known label saved.",
+    sysKnownRemoved: "Known label removed.",
+    sysKnownFailed: "Could not verify the saved label. Refresh and retry.",
+    sysKnownSaving: "Saving label…",
+    deprecation: "Deprecation",
+    compatibility: "Compatibility error",
+    dnsFailure: "DNS resolution failure",
+    tlsFailure: "SSL/TLS certificate or handshake error",
+    deviceUnavailable: "Device unavailable",
+    dataUnavailable: "Data unavailable",
+    configuration: "Configuration error",
+    dependency: "Dependency error",
+    setupFailure: "Integration setup failure",
+    updateFailure: "Data update failure",
+    serviceFailure: "Service call failure",
+    databaseFailure: "Database error",
+    blockingCall: "Blocking I/O",
     sysError: "Errors", sysLevel: "Log level", sysOne: "Error",
     sysGroups: "Error groups",
     sysTrend: "Errors over time",
@@ -259,6 +281,28 @@ const TEXT = {
     incidents: "Incidenter",
     integrations: "Integrationer",
     timeline: "Tidslinje",
+    sysWarnings: "Varningar",
+    sysWarning: "Varning",
+    sysWarningsOff: "Varningsloggning av",
+    sysActivity: "Systemloggens aktivitet",
+    errorGroups: "Fel och kritiska fel",
+    sysKnownSaved: "Kändmarkeringen sparades.",
+    sysKnownRemoved: "Kändmarkeringen togs bort.",
+    sysKnownFailed: "Kunde inte verifiera markeringen. Uppdatera och försök igen.",
+    sysKnownSaving: "Sparar markering…",
+    deprecation: "Föråldrad funktion",
+    compatibility: "Kompatibilitetsfel",
+    dnsFailure: "DNS-uppslagsfel",
+    tlsFailure: "SSL/TLS-certifikat- eller handskakningsfel",
+    deviceUnavailable: "Enheten är otillgänglig",
+    dataUnavailable: "Data saknas",
+    configuration: "Konfigurationsfel",
+    dependency: "Beroendefel",
+    setupFailure: "Integrationen kunde inte starta",
+    updateFailure: "Datauppdateringsfel",
+    serviceFailure: "Fel vid tjänsteanrop",
+    databaseFailure: "Databasfel",
+    blockingCall: "Blockerande I/O",
     sysError: "Fel", sysLevel: "Loggnivå", sysOne: "Fel",
     sysGroups: "Felgrupper",
     sysTrend: "Fel över tid",
@@ -494,26 +538,28 @@ class VantagePointPanel extends HTMLElement {
   _option(value,label,selected){return `<option value="${esc(value)}" ${value===selected?"selected":""}>${esc(label)}</option>`;}
   _sysFilters(){
     if(this._tab==="overview")return "";
-    const keys=this._tab==="records"?["all","open","handled","error","critical"]:this._tab==="incidents"?["all","newGroup","unknownGroup","known","repeatGroup","error","critical"]:
+    const keys=this._tab==="records"?["all","open","handled","warning","error","critical"]:this._tab==="incidents"?["all","newGroup","unknownGroup","known","repeatGroup","warning","errorGroups","error","critical"]:
       this._tab==="integrations"?["all","attention","reauth","setup_retry","setup_error","migration_error","failed_unload","loaded","pending"]:[];
     const label=esc(this.t("sysSearch"));
     return `<div class="filters"><label class="search">${icon("magnify")}<input id="search" type="search" maxlength="128" value="${esc(this._query)}" placeholder="${label}" aria-label="${label}"></label>
-      ${keys.length?`<label><span>${esc(this.t("sysFilter"))}</span><select id="sysFilter">${keys.map(k=>this._option(k,this.t(k==="error"?"sysError":k),this._sysFilter)).join("")}</select></label>`:""}</div>`;
+      ${keys.length?`<label><span>${esc(this.t("sysFilter"))}</span><select id="sysFilter">${keys.map(k=>this._option(k,this.t(k==="error"?"sysError":k==="warning"?"sysWarnings":k),this._sysFilter)).join("")}</select></label>`:""}</div>${this._tab==="incidents"?`<div id="sys-review-status" class="muted sys-review-status" role="status" aria-live="polite"></div>`:""}`;
   }
   _systemView(d){
     const t=k=>esc(this.t(k)),s=d.summary,overview=d.view==="overview";
     const source=r=>`<strong class="mono wrap">${esc(r.source)}</strong>`;
     const state=r=>this._pill(["loaded","recovered"].includes(r.detail)?"active":["pending","untracked","startup","attached","versionChanged"].includes(r.detail)?"unknown":"medium",this.t(r.detail));
     const date=v=>esc(this.date(v));
+    const level=r=>this._pill(r.kind==="critical"?"critical":r.kind==="warning"?"medium":"high",this.t(r.kind==="critical"?"critical":r.kind==="warning"?"sysWarning":"sysOne"));
+    const knownBadge=r=>r.known?this._pill("active",this.t("known")):"";
     let headers=["sysSource","sysLevel","sysCategory","sysCount","first","last","review"];
-    let cells=r=>[source(r),this._pill(r.kind==="critical"?"critical":"medium",this.t(r.kind==="critical"?"critical":"sysOne")),t(r.detail),this.n(r.count),date(r.first),date(r.last),
-        overview?t(r.known?"known":r.fresh?"newGroup":"unknownGroup"):
-        `${r.count?`<button class="text-button" data-system="records" data-search="${esc(r.key)}">${t("records")}</button>`:""}<button class="text-button" data-mark="${esc(r.key)}" data-known="${!r.known}">${t(r.known?"unmark":"markKnown")}</button>`];
+    let cells=r=>[source(r),level(r),t(r.detail),this.n(r.count),date(r.first),date(r.last),
+        overview?(knownBadge(r)||t(r.fresh?"newGroup":"unknownGroup")):
+        `<div class="sys-actions sys-review-actions">${knownBadge(r)}${r.count?`<button class="text-button" data-system="records" data-search="${esc(r.key)}">${t("records")}</button>`:""}<button class="text-button" data-mark="${esc(r.key)}" data-known="${!r.known}">${t(r.known?"unmark":"markKnown")}</button></div>`];
     const operation=(op,key,label,extra="")=>`<button class="text-button ${extra}" data-operation="${op}" data-key="${esc(key)}">${t(label)}</button>`;
     const duration=v=>v==null?"—":`${Math.floor(v/86400)} d ${Math.floor(v%86400/3600)} h ${Math.floor(v%3600/60)} min`;
     if(d.view==="records"){
       headers=["date","sysSource","sysLevel","sysCategory","review"];
-      cells=r=>[date(r.time),source(r),this._pill(r.kind==="critical"?"critical":"medium",this.t(r.kind==="critical"?"critical":"sysOne")),t(r.detail),
+      cells=r=>[date(r.time),source(r),level(r),t(r.detail),
         `<div class="sys-actions">${r.handled?this._pill("active",this.t("handled")):""}${operation(r.handled?"reopen":"ack",r.id,r.handled?"reopen":"ack")}${operation("delete",r.id,"sysDelete","clear-history")}</div>`];
     }else if(d.view==="sysMuted"){
       headers=["sysSource","expiresRule","review"];
@@ -527,11 +573,12 @@ class VantagePointPanel extends HTMLElement {
     }
     const table=d.items.length?`<div class="table-scroll"><table><thead><tr>${headers.map(k=>`<th>${t(k)}</th>`).join("")}</tr></thead>
       <tbody>${d.items.map(r=>`<tr>${cells(r).map(v=>`<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:`<div class="empty">${t("sysEmpty")}</div>`;
-    const metrics=[["error","sysError","alert-circle-outline"],["critical","critical","alert-octagon-outline"],["groups","sysGroups","layers-outline"],["attention","attentionNow","puzzle-outline"]];
+    const metrics=[["warning","sysWarnings","alert-outline"],["error","sysError","alert-circle-outline"],["critical","critical","alert-octagon-outline"],["groups","sysGroups","layers-outline"],["attention","attentionNow","puzzle-outline"]];
     const banner=`<section class="card auto-banner"><div>${icon("server-outline")}<strong>Home Assistant Core ${esc(this._hass?.config?.version)}</strong></div>
       <a class="text-button" href="/config/${d.view==="integrations"?"integrations":"logs"}">${t(d.view==="integrations"?"integrations":"sysLogs")} ${icon("chevron-right")}</a></section>`;
-    const summary=`<div class="metrics">${metrics.map(([k,label,i])=>`<button class="card metric auto-metric" data-system="${k==="attention"?"integrations":"incidents"}" data-filter="${k==="groups"?"all":k}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(label)}</span><strong>${this.n(s[k])}</strong></button>`).join("")}</div>`;
-    const chart=overview?`<section class="card chart-card"><div class="section-heading"><div><h2>${t("sysTrend")}</h2><p>${t("utcBuckets")}</p></div><div class="legend"><span><i class="swatch failures"></i>${t("sysError")}</span><span><i class="swatch bans"></i>${t("critical")}</span></div></div>${this._chart(d.trend)}</section>`:"";
+    const summary=`<div class="metrics sys-metrics">${metrics.map(([k,label,i])=>`<button class="card metric auto-metric" data-system="${k==="attention"?"integrations":"incidents"}" data-filter="${k==="groups"?"errorGroups":k}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(label)}</span><strong>${this.n(s[k]??0)}</strong>${k==="warning"&&!d.warnings_enabled?`<small class="muted sys-warning-note">${t("sysWarningsOff")}</small>`:""}</button>`).join("")}</div>`;
+    const showWarnings=Boolean(d.warnings_enabled||s.warning);
+    const chart=overview?`<section class="card chart-card"><div class="section-heading"><div><h2>${t(showWarnings?"sysActivity":"sysTrend")}</h2><p>${t("utcBuckets")}</p></div><div class="legend">${showWarnings?`<span><i class="swatch warnings"></i>${t("sysWarnings")}</span>`:""}<span><i class="swatch failures"></i>${t("sysError")}</span><span><i class="swatch bans"></i>${t("critical")}</span></div></div>${this._chart(d.trend,false,showWarnings)}</section>`:"";
     return (d.dropped||!d.live?`<div class="error card">${t("monitorWarning")} · ${t("sysDropped")} ${this.n(d.dropped)}</div>`:"")+banner+(overview?summary+chart:"")+
       `<section class="card table-card"><div class="section-heading"><div><h2>${t(overview?"sysTop":d.view)}</h2><p>${t(({integrations:"sysLiveHelp",records:"sysRecordHelp",timeline:"sysTimeline",sysMuted:"sysMuteHelp"})[d.view]||"sysHint")}</p></div>
       ${overview?`<button class="text-button" data-system="incidents">${t("incidents")} ${icon("chevron-right")}</button>`:""}</div>${table}${overview?"":this._pagination(d)}</section>`;
@@ -733,7 +780,7 @@ class VantagePointPanel extends HTMLElement {
     const t=k=>this._wd?this._wdLabel(k):this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     // Keep the loaded stylesheet attached while rebuilding module content.
     if(!this._built){
-      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=release-hardening1",ASSETS).href)}"><div id="panel-view"></div>`;
+      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=system-final1",ASSETS).href)}"><div id="panel-view"></div>`;
     }
     this.shadowRoot.querySelector("#panel-view").innerHTML=`
       <div class="shell">
@@ -863,6 +910,24 @@ class VantagePointPanel extends HTMLElement {
       button.disabled=false;
     }
   }
+  async _markSystemKnown(button){
+    if(!this._system||this._tab!=="incidents"||!this._hass?.user?.is_admin||button.disabled||this._systemReviewBusy)return;
+    const key=button.dataset.mark,known=button.dataset.known==="true",user=this._hass.user.id;
+    this._systemReviewBusy=true;button.disabled=true;
+    const current=()=>this._system&&this._tab==="incidents"&&this._hass?.user?.id===user;
+    const status=(message,error=false)=>{
+      if(!current())return;
+      const node=this.shadowRoot.querySelector("#sys-review-status");
+      if(node){node.textContent=this.t(message);node.className=error?"sys-review-status sys-review-error":"sys-review-status muted";}
+    };
+    status("sysKnownSaving");
+    try{
+      const data=await this._hass.callWS({type:"ha_vantage_point/system_dashboard",view:"incidents",days:this._days===365?90:this._days,compact:true,filter:"known",mark:key,known});
+      if(data?.review?.key!==key||data.review.known!==known||data.review.saved!==true)throw new Error("Unconfirmed review");
+      if(current()){await this._load();status(known?"sysKnownSaved":"sysKnownRemoved");}
+    }catch{status("sysKnownFailed",true);}
+    finally{this._systemReviewBusy=false;button.disabled=false;}
+  }
   _click(e){
     const button=e.target.closest("button");if(!button)return;
     const tab=button.dataset.tab, action=button.dataset.action;
@@ -901,10 +966,7 @@ class VantagePointPanel extends HTMLElement {
       return this._load(false,change);
     }
     if(this._system&&button.dataset.system)return this._selectTab(button.dataset.system,null,button.dataset.filter,button.dataset.search);
-    if(this._system&&button.dataset.mark){
-      button.disabled=true;
-      return this._load(false,{mark:button.dataset.mark,known:button.dataset.known==="true"});
-    }
+    if(this._system&&button.dataset.mark)return this._markSystemKnown(button);
     if(this._auto&&AUTO_TABS.includes(button.dataset.go)){
       this._selectTab(button.dataset.go,button.dataset.finding);return;
     }
@@ -988,16 +1050,16 @@ class VantagePointPanel extends HTMLElement {
       <section class="card table-card"><div class="section-heading"><h2>${esc(t("recentEvents"))}</h2><button class="text-button" data-action="all-events">${esc(t("allEvents"))} ${icon("chevron-right")}</button></div>${this._eventTable(d.events,true)}</section></div>
     ${this._status(s)}<p class="footnote">${esc(t("dataNote"))}</p>`;
   }
-  _chart(trend,auto=false){
-    const metric=k=>this.t(this._system?({failures:"sysError",bans:"critical",emptyTrend:"sysEmpty"}[k]||k):auto?({failures:"starts",bans:"errors",emptyTrend:"noStarts"}[k]||k):k);
+  _chart(trend,auto=false,showWarnings=false){
+    const metric=k=>this.t(this._system?({failures:"sysError",bans:"critical",warnings:"sysWarnings",emptyTrend:"sysEmpty"}[k]||k):auto?({failures:"starts",bans:"errors",emptyTrend:"noStarts"}[k]||k):k);
     if(auto)trend={...trend,buckets:trend.buckets.map(r=>({...r,failures:r.starts,bans:r.errors}))};
-    const rows=trend?.buckets||[];if(!rows.length||!rows.some(r=>r.failures||r.bans))return `<div class="empty chart-empty">${icon("chart-bar")}${esc(metric("emptyTrend"))}</div>`;
-    const peak=Math.max(1,...rows.map(r=>Math.max(number(r.failures)||0,number(r.bans)||0)));
+    const rows=trend?.buckets||[];if(!rows.length||!rows.some(r=>r.failures||r.bans||(showWarnings&&r.warnings)))return `<div class="empty chart-empty">${icon("chart-bar")}${esc(metric("emptyTrend"))}</div>`;
+    const peak=Math.max(1,...rows.map(r=>Math.max(number(r.failures)||0,number(r.bans)||0,showWarnings?(number(r.warnings)||0):0)));
     const max=Math.ceil(peak/4)*4||4;
     const label=(r)=>{const d=new Date(r.time_utc);return new Intl.DateTimeFormat(this._lang,trend.bucket_seconds===3600?{...this._clock(),hour:"2-digit",minute:"2-digit",timeZone:"UTC"}:{month:"short",day:"numeric",year:auto&&this._days===365?"numeric":undefined,timeZone:"UTC"}).format(d);};
     return `<div class="chart"><div class="y-axis">${[max,max*.75,max*.5,max*.25,0].map(n=>`<span>${esc(this.n(n))}</span>`).join("")}</div><div class="chart-main"><div class="plot">
-      ${rows.map(r=>{const f=number(r.failures)||0,b=number(r.bans)||0;return `<div class="bar-group" title="${esc(label(r)+" · "+metric("failures")+": "+f+" · "+metric("bans")+": "+b)}"><div class="bar failures" style="height:${Math.max(0,Math.min(100,f/max*100))}%"></div><div class="bar bans" style="height:${Math.max(0,Math.min(100,b/max*100))}%"></div></div>`;}).join("")}
-      </div><div class="x-axis">${[0,Math.floor((rows.length-1)/2),rows.length-1].map(i=>`<span>${esc(label(rows[i]))}</span>`).join("")}</div></div></div><details class="chart-details"><summary>${esc(this.t("chartData"))}</summary><div class="table-scroll"><table><thead><tr><th>${esc(this.t("date"))} (UTC)</th><th>${esc(metric("failures"))}</th><th>${esc(metric("bans"))}</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(this.date(r.time_utc,false,true))}</td><td>${esc(this.n(r.failures))}</td><td>${esc(this.n(r.bans))}</td></tr>`).join("")}</tbody></table></div></details>`;
+      ${rows.map(r=>{const f=number(r.failures)||0,b=number(r.bans)||0,w=number(r.warnings)||0;return `<div class="bar-group${showWarnings?" triple":""}" title="${esc(label(r)+" · "+metric("failures")+": "+f+" · "+metric("bans")+": "+b+(showWarnings?" · "+metric("warnings")+": "+w:""))}">${showWarnings?`<div class="bar warnings" style="height:${Math.max(0,Math.min(100,w/max*100))}%"></div>`:""}<div class="bar failures" style="height:${Math.max(0,Math.min(100,f/max*100))}%"></div><div class="bar bans" style="height:${Math.max(0,Math.min(100,b/max*100))}%"></div></div>`;}).join("")}
+      </div><div class="x-axis">${[0,Math.floor((rows.length-1)/2),rows.length-1].map(i=>`<span>${esc(label(rows[i]))}</span>`).join("")}</div></div></div><details class="chart-details"><summary>${esc(this.t("chartData"))}</summary><div class="table-scroll"><table><thead><tr><th>${esc(this.t("date"))} (UTC)</th><th>${esc(metric("failures"))}</th><th>${esc(metric("bans"))}</th>${showWarnings?`<th>${esc(metric("warnings"))}</th>`:""}</tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(this.date(r.time_utc,false,true))}</td><td>${esc(this.n(r.failures))}</td><td>${esc(this.n(r.bans))}</td>${showWarnings?`<td>${esc(this.n(r.warnings??0))}</td>`:""}</tr>`).join("")}</tbody></table></div></details>`;
   }
   _country(intelligence){
     const code=intelligence?.profile?.country_code;if(typeof code!=="string"||!/^([A-Z]{2})$/.test(code))return "—";

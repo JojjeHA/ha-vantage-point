@@ -8,16 +8,18 @@ from .automation_data import error_entity
 from .checkpoint_charlie import LOGGER, parse
 from .const import COUNTERS
 from .security_history import QUEUE_LIMIT
-from .system_monitor import is_error, log_event
+from .system_monitor import is_error, is_warning, log_event
 
 
 class Monitor(logging.Handler):
-    def __init__(self, saved=None):
+    def __init__(self, saved=None, *, warnings=False):
         super().__init__(logging.WARNING)
         self.counts = dict.fromkeys(COUNTERS, 0)
         self.pending = deque(maxlen=QUEUE_LIMIT)
         self.dropped = 0
         self.system_events = deque(maxlen=QUEUE_LIMIT)
+        self.warning_events = deque(maxlen=QUEUE_LIMIT)
+        self.warnings = warnings is True
         self.system_dropped = 0
         self.auto_errors = deque(maxlen=QUEUE_LIMIT)
         self.auto_dropped = 0
@@ -73,12 +75,21 @@ class Monitor(logging.Handler):
     def system_batch(self, retry=None):
         with self.lock:
             if retry is not None:
-                rows = retry + list(self.system_events)
-                self.system_dropped += max(0, len(rows) - QUEUE_LIMIT)
-                self.system_events = deque(rows[-QUEUE_LIMIT:], maxlen=QUEUE_LIMIT)
+                errors = [row for row in retry if row[2] != "warning"] + list(
+                    self.system_events
+                )
+                warnings = [row for row in retry if row[2] == "warning"] + list(
+                    self.warning_events
+                )
+                self.system_dropped += max(0, len(errors) - QUEUE_LIMIT) + max(
+                    0, len(warnings) - QUEUE_LIMIT
+                )
+                self.system_events = deque(errors[-QUEUE_LIMIT:], maxlen=QUEUE_LIMIT)
+                self.warning_events = deque(warnings[-QUEUE_LIMIT:], maxlen=QUEUE_LIMIT)
                 return None
-            rows = list(self.system_events)
+            rows = list(self.system_events) + list(self.warning_events)
             self.system_events.clear()
+            self.warning_events.clear()
             return rows
 
     def emit(self, record):
@@ -108,3 +119,8 @@ class Monitor(logging.Handler):
                     if len(self.auto_errors) == QUEUE_LIMIT:
                         self.auto_dropped += 1
                     self.auto_errors.append((record.created, key))
+        elif self.warnings and is_warning(record):
+            with self.lock:
+                if len(self.warning_events) == QUEUE_LIMIT:
+                    self.system_dropped += 1
+                self.warning_events.append(log_event(record))

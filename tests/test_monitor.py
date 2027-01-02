@@ -1,6 +1,7 @@
 """Load pure monitoring code in isolation from the Home Assistant loader."""
 
 import logging
+import sqlite3
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
@@ -1178,7 +1179,9 @@ def test_system_security_and_groups(tmp_path):
     m.system_batch(batch)
     q = dict(days=1, view="incidents")
     result = store.sync(m.system_batch(), {}, now, q)
-    assert result["summary"] == dict(error=2, critical=1, groups=2, attention=0)
+    assert result["summary"] == dict(
+        error=2, critical=1, warning=0, groups=2, attention=0
+    )
     assert result["items"][1]["count"] == 2
     key = result["items"][1]["key"]
     assert key == "custom.demo:error:timeout"
@@ -1926,3 +1929,230 @@ def test_storage_permissions_and_allocation(tmp_path):
             )
         # Cerberus creates its current sample after measuring, so a page may be added.
         assert report["reusable_bytes"] + report["used_bytes"] <= allocated
+
+
+@pytest.mark.parametrize(
+    "message,category",
+    [
+        ("No station provides rain data in the area TEST_LOCATION", "dataUnavailable"),
+        (
+            "Exception. Type: <class 'OSError'> Args: [Errno 113] Host is unreachable",
+            "connection",
+        ),
+        (
+            "Device at PRIVATE_ADDRESS became unavailable: watchdog timeout",
+            "deviceUnavailable",
+        ),
+        ("No updates from PRIVATE_ADDRESS for 180 seconds, reconnecting", "connection"),
+        (
+            "Client.__init__() got an unexpected keyword argument 'transports'",
+            "compatibility",
+        ),
+        ("The deprecated constant UNIT was used from PRIVATE_COMPONENT", "deprecation"),
+        (
+            "Timeout, host PRIVATE_ADDRESS looks like a purifier but doesn't answer",
+            "timeout",
+        ),
+        ("[Errno -3] Temporary failure in name resolution", "dnsFailure"),
+        ("SSL: certificate verify failed", "tlsFailure"),
+        ("Integration setup failed", "setupFailure"),
+        ("Error fetching coordinator data", "updateFailure"),
+        ("Failed to call service", "serviceFailure"),
+        ("database is locked", "databaseFailure"),
+        ("Detected blocking call to open with args PRIVATE_PATH", "blockingCall"),
+        ("No module named PRIVATE_MODULE", "dependency"),
+        ("Invalid configuration for PRIVATE_COMPONENT", "configuration"),
+        ("Permission denied", "permission"),
+    ],
+)
+def test_system_extended_categories(message, category):
+    record = logging.LogRecord(
+        "custom_components.example", logging.WARNING, "", 1, "%s", (message,), None
+    )
+    row = sysmon.log_event(record)
+    assert row[2:] == ("warning", "custom.example", category)
+    assert "PRIVATE" not in repr(row) and "TEST_LOCATION" not in repr(row)
+
+
+def test_system_exception_arguments_and_untrusted_objects():
+    import socket
+    import ssl
+
+    for exc, category in (
+        (socket.gaierror(-3, "PRIVATE"), "dnsFailure"),
+        (ssl.SSLError("PRIVATE"), "tlsFailure"),
+        (TypeError("unexpected keyword argument 'PRIVATE'"), "compatibility"),
+        (OSError(113, "Host is unreachable PRIVATE"), "connection"),
+        (ValueError("PRIVATE"), "invalidData"),
+    ):
+        rec = logging.LogRecord(
+            "homeassistant.components.demo",
+            logging.ERROR,
+            "",
+            0,
+            "Error",
+            (),
+            (type(exc), exc, None),
+        )
+        result = sysmon.log_event(rec)
+        assert result[-1] == category and "PRIVATE" not in repr(result)
+
+    class Unformattable:
+        def __str__(self):
+            raise AssertionError("formatting must not be used")
+
+    rec = logging.LogRecord(
+        "homeassistant.components.demo",
+        logging.ERROR,
+        "",
+        0,
+        "Error %s",
+        (Unformattable(),),
+        None,
+    )
+    assert sysmon.log_event(rec)[-1] == "other"
+
+
+def test_warning_opt_in_and_buffers(tmp_path):
+    def record(name, message, level=logging.WARNING, args=()):
+        rec = logging.LogRecord(name, level, "", 0, message, args, None)
+        rec.created = 1800000000
+        return rec
+
+    warning = record("custom_components.example", "Device unavailable")
+    routine = record(
+        "homeassistant.loader",
+        "We found a custom integration %s which has not been tested by Home Assistant.",
+        args=("PRIVATE",),
+    )
+    error = record("custom_components.example", "Error", logging.ERROR)
+    off = Monitor()
+    off.emit(warning)
+    assert off.system_batch() == [] and off.snapshot()["errors"] == 0
+    on = Monitor(warnings=True)
+    on.emit(routine)
+    on.emit(warning)
+    on.emit(error)
+    assert len(on.system_events) == len(on.warning_events) == 1
+    assert on.snapshot()["errors"] == 1
+    assert on.take_automation_errors()[0] == []
+    before = on.system_batch()
+    on.system_batch(before)
+    assert on.system_batch() == before
+    for _ in range(on.warning_events.maxlen + 1):
+        on.emit(warning)
+    on.emit(error)
+    assert on.system_dropped == 1 and len(on.system_events) == 1
+    store = sysmon.SystemHistory(tmp_path / "sys.db", {"sys_warnings": True})
+    result = store.sync(
+        on.system_batch(), {}, warning.created, dict(view="overview", days=1)
+    )
+    assert result["summary"]["warning"] == on.warning_events.maxlen
+    assert result["summary"]["error"] == 1
+    assert result["warnings_enabled"]
+
+
+def test_system_warnings_are_separate_and_reviewable(tmp_path):
+    now = 1800000000
+    opts = {"sys_warnings": True, "sys_enabled": True, "sys_count": 2, "sys_delay": 0}
+    history = sysmon.SystemHistory(tmp_path / "sys.db", opts, now)
+    warning_rows = [
+        sysmon.event(now, "warning", "custom.example", "deviceUnavailable")
+        for _ in range(7)
+    ]
+    error_row = sysmon.event(now, "error", "custom.example", "connection")
+    # Same source, same time: warnings cannot help the first error reach 2.
+    assert history.sync(warning_rows + [error_row], {}, now, notify=True) is None
+    q = dict(view="overview", days=7)
+    result = history.sync([], {}, now, q)
+    assert result["summary"] == dict(
+        error=1, critical=0, warning=7, groups=1, attention=0
+    )
+    assert len(result["items"]) == 1 and result["items"][0]["kind"] == "error"
+    assert sum(r["warnings"] for r in result["trend"]["buckets"]) == 7
+    assert sum(r["failures"] for r in result["trend"]["buckets"]) == 1
+    assert (
+        history.sync(
+            [], {}, now, dict(q, view="incidents", filter="warning", compact=True)
+        )["items"][0]["count"]
+        == 7
+    )
+    assert (
+        history.sync([], {}, now, dict(q, view="incidents", filter="errorGroups"))[
+            "total"
+        ]
+        == 1
+    )
+    assert history.sync([], {}, now, dict(q, view="timeline"))["total"] == 0
+    rec = dict(q, view="records", compact=True, filter="warning")
+    assert history.sync([], {}, now, rec)["total"] == 7
+    assert (
+        history.sync(
+            [],
+            {},
+            now,
+            dict(rec, operation="ack", key=warning_rows[0][0], filter="handled"),
+        )["total"]
+        == 1
+    )
+    assert (
+        history.sync(
+            [], {}, now, dict(rec, operation="delete", key=warning_rows[0][0])
+        )["total"]
+        == 6
+    )
+    assert history.sync(
+        [sysmon.event(now + 1, "error", "custom.example", "connection")],
+        {},
+        now + 1,
+        notify=True,
+    ) == ([], [], {"custom.example": 2})
+    # Disable collection, not erase old observations.
+    history = sysmon.SystemHistory(history.path)
+    result = history.sync([], {}, now + 1, q)
+    assert not result["warnings_enabled"] and result["summary"]["warning"] == 6
+
+
+def test_system_known_confirmation_across_periods_and_upgrade(tmp_path):
+    now = 1800000000
+    path = tmp_path / "sys.db"
+    history = sysmon.SystemHistory(path)
+    old = sysmon.event(now - 3 * 86400, "error", "ha.netatmo", "other")
+    new = sysmon.event(now, "error", "ha.netatmo", "dataUnavailable")
+    q = dict(view="incidents", days=1, compact=True, filter="known", search="netatmo")
+    old_key = "ha.netatmo:error:other"
+    new_key = "ha.netatmo:error:dataUnavailable"
+    history.sync([old, new], {}, now)
+    result = history.sync([], {}, now, dict(q, mark=old_key, known=True))
+    assert result["review"] == {"key": old_key, "known": True, "saved": True}
+    assert result["items"][0]["count"] == 0
+    history = sysmon.SystemHistory(path, {"sys_warnings": True})
+    assert history.sync([], {}, now, dict(q, days=7))["items"][0]["key"] == old_key
+    # More precise classification is intentionally not an automatic known rule.
+    assert (
+        history.sync([], {}, now, dict(q, filter="unknownGroup"))["items"][0]["key"]
+        == new_key
+    )
+    assert history.sync([], {}, now, dict(q, mark=new_key, known=True))["review"][
+        "saved"
+    ]
+    result = history.sync([], {}, now, dict(q, search=new_key))
+    assert result["total"] == 1
+    missing = history.sync(
+        [], {}, now, dict(q, mark="ha.missing:error:other", known=True)
+    )
+    assert missing["review"]["saved"] is False
+    result = history.sync([], {}, now, dict(q, mark=new_key, known=False))
+    assert result["review"] == {"key": new_key, "known": False, "saved": True}
+
+
+def test_warning_retention_protects_error_history(tmp_path):
+    now = 1800000000
+    history = sysmon.SystemHistory(tmp_path / "sys.db", {"system_rows": 10000})
+    errors = [sysmon.event(now - 100, "error", "ha.demo", "timeout") for _ in range(2)]
+    warnings = [sysmon.event(now, "warning", "ha.demo", "other") for _ in range(10001)]
+    history.sync(errors + warnings, {}, now)
+    result = history.sync([], {}, now, dict(view="overview", days=1))
+    assert result["summary"]["error"] == 2 and result["summary"]["warning"] == 9998
+    with sqlite3.connect(history.path) as db:
+        assert db.execute("SELECT cap FROM cerberus_pruning").fetchone()[0] == 3
