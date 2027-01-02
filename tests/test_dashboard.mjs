@@ -324,3 +324,15 @@ const reviewed=ui._watchdog({...wd,view:"incidents",checks:{"system.write":"crit
 assert.match(reviewed,/data-wd="reopen"/);
 assert.match(reviewed,/data-wd="mute"/);
 assert.match(reviewed,/data-wd="resume"/);
+const mesh=ui._automation({...overviewCounts,summary:{...overviewCounts.summary,review_counts:{bursts:{open:{count:0,automations:0},ignored:{count:7,automations:1}}}}});
+assert.match(mesh,/Possible loops<\/span><strong>0<\/strong>/);
+assert.match(mesh,/7 ignored · 1 automation/);
+click({dataset:{tab:"diagnostics"}});
+assert.match(ui._tools(),/Download diagnostics/);
+ui._hass.callWS=async m=>{assert.equal(m.type,"ha_vantage_point/cerberus_tools");return m.tool==="test"?{security:true}:[{action:"warning",health:"warning",notice:"warning"}];};
+await ui._runTool("test");
+await ui._runTool("warning");
+assert.match(ui._tools(),/Passed/);
+assert.match(ui._tools(),/data-tool="ack"/);
+await ui._runTool("reset");
+assert.doesNotMatch(ui._tools(),/data-tool="ack"/);

@@ -35,6 +35,14 @@ Automatic delivery is off by default. Checks run about once per minute. A five-m
 
 Delivery is reserved before dispatch. Failed or interrupted calls are not automatically retried, and a recovery can arrive even if the original notice was missed. Cerberus notification-channel failures remain visible without recursively notifying. If its own history write fails, Cerberus uses in-memory suppression until recovery or restart. Home Assistant must be running to send alerts. An external monitor is needed for complete outages.
 
+## Self-tests and export
+
+Open **Cerberus → Diagnostics** as an administrator.
+
+- **Run self-tests** checks read access to each of the four local databases, heartbeat and capacity thresholds, incident review, and notification decisions. A failed database probe can indicate an unavailable file or a temporary lock. Refresh and retry. A pass verifies the tested reads and logic only. Use **Overview → Send test notification** separately for real delivery.
+- **Simulate incident** starts an isolated warning. Try **Acknowledge → Reopen → Mute → Critical → Advance 1 hour → Recover**. Simulated notices show the decisions made with delivery and recovery enabled, outside quiet hours. A one-hour mute also blocks escalation until expiry. The test uses an in-memory database, sends no messages and leaves real health, history and settings unchanged. End the simulation to restart after 24 steps. Changing modules clears the session.
+- **Download diagnostics (.json)** saves a local snapshot. It includes the Core version, UTC generation time, module health, check codes, queue depths, aggregate review counts, storage limits and metrics. It excludes credentials, addresses, notification destinations, entity IDs, raw logs and review tokens. Review it before sharing. The same summary is available through the Home Assistant configuration entry diagnostics interface.
+
 ## Check the result
 
 - **Cerberus health** exposes the four module states under `modules` and active check codes under `checks`. The worst check determines the overall status. A disabled optional IP service is shown separately and does not lower health.

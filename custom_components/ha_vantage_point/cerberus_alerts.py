@@ -134,27 +134,29 @@ def change(path, code, token, action, hours, now):
         db,
     ):
         db.execute("BEGIN IMMEDIATE")
-        stored = db.execute(
-            "SELECT state FROM wd_review WHERE code=?", (code,)
-        ).fetchone()
-        if not stored:
-            raise ValueError
-        row = json.loads(stored[0])
-        if action == "resume" and row.get("mute_id") == token:
-            row.pop("until", None)
-            row.pop("mute_id")
-        elif row.get("id") != token:
-            raise ValueError
-        elif action == "ack":
-            row["ack"] = row["level"]
-        elif action == "reopen":
-            row.pop("ack", None)
-        elif action == "mute" and hours in (1, 24, 168):
-            row.update(until=now + hours * 3600, mute_id=uuid4().hex)
-        else:
-            raise ValueError
-        save(db, code, row)
-        return row
+        return change_in_db(db, code, token, action, hours, now)
+
+
+def change_in_db(db, code, token, action, hours, now):
+    stored = db.execute("SELECT state FROM wd_review WHERE code=?", (code,)).fetchone()
+    if not stored:
+        raise ValueError
+    row = json.loads(stored[0])
+    if action == "resume" and row.get("mute_id") == token:
+        row.pop("until", None)
+        row.pop("mute_id")
+    elif row.get("id") != token:
+        raise ValueError
+    elif action == "ack":
+        row["ack"] = row["level"]
+    elif action == "reopen":
+        row.pop("ack", None)
+    elif action == "mute" and hours in (1, 24, 168):
+        row.update(until=now + hours * 3600, mute_id=uuid4().hex)
+    else:
+        raise ValueError
+    save(db, code, row)
+    return row
 
 
 class CerberusAlerts:

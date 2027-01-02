@@ -4,7 +4,9 @@
 
 The module starts observing when the integration loads. It observes automations without disabling or editing them. No external API or Recorder configuration is required. The existing Automation starts sensor continues counting all observed starts, including manual and excluded runs. Older aggregate totals cannot be split retrospectively by automation.
 
-Each overview card shows the number of events and, below it, the number of distinct automation entity IDs in the selected period. Seven loop warnings from one automation can therefore appear as **7** and **1 automation**. One conflict counts as one event and includes both participants. Acknowledged observations and retained history for removed automations still count. Choose **Review → All** in Findings to see historical records.
+The **Starts** card counts starts. **Execution errors**, **Possible loops** and **Possible conflicts** count individual open observations and distinct affected automations. Selecting a card opens the corresponding review list. Grouped rows may represent several occurrences. A conflict counts once and includes both participants.
+
+An active ignore rule on either participant removes a conflict from the open count. Seven ignored loops for one automation show zero open and seven ignored. Acknowledged items are shown separately. When both apply, the card counts the item once under ignored. Restoring a rule or letting it expire brings unacknowledged observations back into the open count. A custom threshold alone does not hide past findings. Choose **Findings → Review → All** for retained history.
 
 | View | What to check |
 | --- | --- |
@@ -23,7 +25,7 @@ Each overview card shows the number of events and, below it, the number of disti
 
 ### Review filters
 
-**Open** is the default when you enter Findings. It lists unacknowledged observations outside currently ignored checks. The overview still counts all retained observations for the selected period.
+**Open** is the default when you enter Findings. It lists unacknowledged observations outside currently ignored checks. The three finding cards follow Open. The chart and automation tables keep historical counts, including daily totals after detail expiry. Only retained findings can be reviewed.
 
 | Filter | What you will see |
 | --- | --- |
@@ -87,7 +89,7 @@ Local data is separate from security history in `.storage/ha_vantage_point_autom
 
 The first write after upgrade counts existing rows once before pruning. Previously deleted records cannot be reconstructed. Automatic cleanup preserves daily totals for starts, errors, possible loops and conflicts. A high volume of starts cannot evict findings. Daily totals store UTC dates, counts, automation IDs and the other participant in conflicts. They omit targets, exact timestamps and command details.
 
-The 24-hour chart uses retained detail. Rolling 7, 30 and 90 day charts use daily totals for complete UTC dates and retained detail at the edges. If those partial dates have expired, the result can be low. For the 365-day view, even today's counts come from daily totals. Findings always lists retained details only. Its rows can therefore be fewer than the counts on Overview.
+The 24-hour chart uses retained detail. Rolling 7, 30 and 90 day charts use daily totals for complete UTC dates and retained detail at the edges. If those partial dates have expired, the result can be low. For the 365-day view, even today's counts come from daily totals. Findings always lists retained details only. Its rows can therefore be fewer than historical chart totals.
 
 **Delete finding** subtracts that occurrence from its daily count. **Clear history** also removes daily totals for the selected entity and shared conflicts. Acknowledging a finding keeps the count.
 

@@ -4,6 +4,18 @@ const ASSETS = new URL(".", import.meta.url);
 const TABS = ["overview", "events", "sources", "alerts"];
 const AUTO_TABS=["activity","inventory","findings","inactivity","exceptions"];
 const WD_LABELS={
+      ignoredCount:["ignored","ignorerade"],handledCount:["acknowledged","kvitterade"],
+      tools:["Self-tests and diagnostics","Självtester och diagnostik"],runChecks:["Run self-tests","Kör självtester"],
+      download:["Download diagnostics (.json)","Hämta diagnostik (.json)"],sandbox:["Simulate incident","Simulera incident"],
+      privacyNote:["Tests read local databases and simulate alerts without sending notifications. The JSON file contains aggregate health and storage data.","Testerna läser lokala databaser och simulerar larm utan att skicka notiser. JSON-filen innehåller sammanställda hälso- och lagringsuppgifter."],
+      simTitle:["Simulation · isolated from live incidents","Simulering · separat från riktiga incidenter"],
+      simNote:["Try acknowledging, reopening, muting or escalating the warning. No alerts are sent. Reset after 24 steps.","Prova att kvittera, öppna igen, tysta eller höja varningsnivån. Inga notiser skickas. Återställ efter 24 steg."],
+      expire:["Advance 1 hour","Gå fram 1 timme"],recover:["Recover","Återställ fel"],reset:["End simulation","Avsluta simulering"],
+      simulated:["Simulated notification","Simulerad notis"],recovered:["Recovered","Återställd"],none:["None","Ingen"],
+      passed:["Passed","Godkänt"],testFail:["Failed","Misslyckades"],testError:["Could not complete the request. Try again.","Begäran misslyckades. Försök igen."],
+      routing:["Alert and recovery logic","Larm och återställning"],probeReview:["Incident review","Incidenthantering"],
+      probeBeat:["Heartbeat thresholds","Tidsgränser för kontroller"],probeCapacity:["Capacity thresholds","Kapacitetsgränser"],
+      readStore:["Database read","Databasläsning"],result:["Result","Resultat"],toolAction:["Action","Åtgärd"],busy:["Running…","Pågår…"],
       notice:["Cerberus notifications","Cerberus-notiser"],confirm:["Send a Cerberus test to all saved destinations?","Skicka en testnotis från Cerberus till alla sparade mottagare?"],
       off:["Enable Cerberus notifications under Configure first.","Aktivera Cerberus-notiser under Konfigurera först."],
       muted:["Muted checks","Tystade kontroller"],mute:["Mute","Tysta"],resume:["Resume notifications","Återuppta notiser"],
@@ -437,7 +449,7 @@ class VantagePointPanel extends HTMLElement {
     if (!this.isConnected || !this._built) return;
     this._setMenu();
     if (before!==value?.user?.id || wasAdmin!==value?.user?.is_admin) {
-      this._request++; this._profileRequest++; this._data=null; this._closeProfile();
+      this._lab=null;this._request++; this._profileRequest++; this._data=null; this._closeProfile();
       this._content().replaceChildren(); this._load();
     } else if (changed||clockChanged) {
       this._build(); this._load();
@@ -594,15 +606,23 @@ class VantagePointPanel extends HTMLElement {
       return warning+`<section class="card table-card"><div class="section-heading"><div><h2>${t(d.view)}</h2><p>${t(help)}</p></div></div>${this._autoTable(d.items,d.view)}${this._pagination(d)}</section>`+hint;
     }
     const subtitle=k=>{
-      const count=s.unique_automations?.[k];
+      const groups=s.review_counts?.[k];
+      const count=groups?.open.automations??s.unique_automations?.[k];
       if(!Number.isInteger(count))return "";
       const label=this.t(count===1?"automation":"inventory").toLowerCase();
-      return `<span class="metric-label" style="grid-column:1/-1">${n(count)} ${esc(label)}</span>`;
+      const extra=["ignored","handled"].map(state=>{
+        const part=groups?.[state];
+        if(!part?.count)return "";
+        const word=this._wdLabel(state==="ignored"?"ignoredCount":"handledCount");
+        const entities=this.t(part.automations===1?"automation":"inventory").toLowerCase();
+        return `<span class="metric-label vp-review-total">${n(part.count)} ${esc(word)} · ${n(part.automations)} ${esc(entities)}</span>`;
+      }).join("");
+      return `<span class="metric-label" style="grid-column:1/-1">${n(count)} ${esc(label)}${groups?" · "+t("open"):""}</span>`+extra;
     };
     const cells=[["starts","play-circle-outline","inventory"],["errors","alert-circle-outline","findings"],["bursts","repeat","findings"],["conflicts","swap-horizontal","findings"]];
     return warning+`<section class="card auto-banner"><div>${icon("robot-outline")}<strong>${n(s.enabled)} / ${n(s.total)} ${t("enabledNow")}</strong></div>
     <button class="text-button" data-go="inactivity">${t("inactivity")} · 30 d: ${n(s.idle30)} · 90 d: ${n(s.idle90)} ${icon("chevron-right")}</button></section>
-    <div class="metrics">${cells.map(([k,i,tab])=>`<button class="card metric auto-metric" data-go="${tab}" data-finding="${k.slice(0,-1)}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(k)}</span><strong>${n(s[k])}</strong>${subtitle(k)}</button>`).join("")}</div>
+    <div class="metrics">${cells.map(([k,i,tab])=>`<button class="card metric auto-metric" data-go="${tab}" data-finding="${k.slice(0,-1)}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(k)}</span><strong>${n(s.review_counts?.[k]?.open.count??s[k])}</strong>${subtitle(k)}</button>`).join("")}</div>
     <section class="card chart-card"><div class="section-heading"><div><h2>${t("runTrend")}</h2><p>${t("utcBuckets")}</p></div><div class="legend"><span><i class="swatch failures"></i>${t("starts")}</span><span><i class="swatch bans"></i>${t("errors")}</span></div></div>${this._chart(d.trend,true)}</section>
     <section class="card table-card"><div class="section-heading"><h2>${t("topRuns")}</h2><button class="text-button" data-go="inventory">${t("inventory")} ${icon("chevron-right")}</button></div>${this._autoTable(d.items,d.view)}</section>
     <p class="footnote">${t("bursts")}: ≥ ${n(d.threshold)} ${t("perMinute")} · ${t("conflicts")}: ≤ ${n(d.window)} s</p>`+hint;
@@ -664,16 +684,56 @@ class VantagePointPanel extends HTMLElement {
       }).reverse().join("");
       return card("timeline",`<div class="wd-band" aria-hidden="true">${cells}</div>`+table([hourly?"hour":"day","peak","samples","gaps","dropped","failed","sessions"],items.map(r=>[label(r.time),pill(r.peak),n(r.samples),n(r.gaps),n(r.dropped),n(r.failed),n(r.starts)])),"trend");
     }
-    return banner+`<p class="footnote">${t("window")}</p>`+metrics([["pending",n(s.pending),"tray-full"],["dropped",n(s.dropped),"database-alert-outline"],["failed",n(s.failed),"bell-alert-outline"],["gaps",n(s.gaps),"timer-alert-outline"]])+
+    return banner+this._tools()+`<p class="footnote">${t("window")}</p>`+metrics([["pending",n(s.pending),"tray-full"],["dropped",n(s.dropped),"database-alert-outline"],["failed",n(s.failed),"bell-alert-outline"],["gaps",n(s.gaps),"timer-alert-outline"]])+
       card("queues",table(["source","pending"],Object.entries(d.queues).map(([k,v])=>[t(k),n(v)])))+
       writes()+card("diagnostics",table(["check","status"],[["IP Intelligence",t(d.ip_intelligence)],[t("recoveries")+" · 24 h",n(s.recoveries)]]))+live;
+  }
+  _tools(){
+    const t=k=>esc(this._wdLabel(k)),lab=this._lab||{},log=lab.log||[],last=log.at(-1);
+    const button=(key,label=key)=>`<button class="button" data-tool="${esc(key)}" ${lab.busy?"disabled":""}>${t(label)}</button>`;
+    const table=(headers,rows)=>`<div class="table-scroll"><table><thead><tr>${headers.map(h=>`<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+    const results=lab.results?table(["check","result"],Object.entries(lab.results).map(([k,ok])=>{
+      const name=({review:"probeReview",heartbeat:"probeBeat",capacity:"probeCapacity"})[k]||k;
+      return `<tr><td>${t(name)}${["security","automation","system","cerberus"].includes(k)?" · "+t("readStore"):""}</td><td>${this._pill(ok?"active":"critical",this._wdLabel(ok?"passed":"testFail"))}</td></tr>`;
+    })):"";
+    let simulation="";
+    if(last){
+      const actions=last.health==="healthy"?[]:[last.ack?"reopen":"ack",...(last.muted?["resume","expire"]:["mute"]),...(last.health==="warning"?["critical"]:[]),"recover"];
+      simulation=`<div class="vp-tools"><h3>${t("simTitle")}</h3><p class="footnote">${t("simNote")}</p>
+        <div class="wd-actions">${log.length<24?actions.map(k=>button(k)).join(""):""}${button("reset")}</div></div>`+
+        table(["toolAction","health","review","simulated"],[...log].reverse().map(r=>`<tr><td>${t(r.action)}</td><td>${this._wdPill(r.health)}</td><td>${[r.ack?t("handled"):"",r.muted?t("mute"):""].filter(Boolean).join(" · ")||"—"}</td><td>${t(r.notice||"none")}</td></tr>`));
+    }
+    return `<section class="card table-card wd-card"><div class="vp-tools"><h2>${t("tools")}</h2><p class="footnote">${t("privacyNote")}</p><div class="wd-actions">${button("test","runChecks")}${last?"":button("warning","sandbox")}${button("export","download")}</div><span role="status">${lab.busy?t("busy"):lab.error?t("testError"):""}</span></div>${simulation}${results}</section>`;
+  }
+  async _runTool(action){
+    if(!this._hass?.user?.is_admin||this._tab!=="diagnostics"||this._lab?.busy)return;
+    const lab=this._lab??={};
+    const redraw=()=>{if(this._lab===lab&&this._wd&&this._tab==="diagnostics"&&this._data?.view==="diagnostics")this._render(this._data);};
+    if(action==="reset"){lab.log=[];lab.error=false;redraw();return;}
+    const tool=["export","test"].includes(action)?action:"simulate";
+    const steps=tool==="simulate"?[...(lab.log||[]).map(r=>r.action),action]:[];
+    lab.busy=true;lab.error=false;redraw();
+    try{
+      const data=await this._hass.callWS({type:"ha_vantage_point/cerberus_tools",tool,steps});
+      if(this._lab!==lab||!this._hass?.user?.is_admin)return;
+      if(tool==="test")lab.results=data;
+      else if(tool==="simulate")lab.log=data;
+      else {
+        const a=document.createElement("a");
+        const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+        a.href=url;a.download="ha-vantage-point-diagnostics.json";
+        this.shadowRoot.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+      }
+    }catch{lab.error=true;}
+    finally{lab.busy=false;redraw();}
   }
   _build(){
     if(this._dialog()?.open)this._closeProfile();
     const t=k=>this._wd?this._wdLabel(k):this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     // Keep the loaded stylesheet attached while rebuilding module content.
     if(!this._built){
-      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=wdalerts1",ASSETS).href)}"><div id="panel-view"></div>`;
+      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=selftest1",ASSETS).href)}"><div id="panel-view"></div>`;
     }
     this.shadowRoot.querySelector("#panel-view").innerHTML=`
       <div class="shell">
@@ -809,6 +869,7 @@ class VantagePointPanel extends HTMLElement {
     if(["clear","delete-one","configure","ignore"].includes(action))return this._openRule(button.dataset);
     if(action==="individual"){this._grouping="individual";this._page=0;this._filters();this._load();return;}
     if(["ack","reopen","confirm-delete","confirm-clear","save-rule","restore-rule"].includes(action)){this._manage(button);return;}
+    if(this._wd&&button.dataset.tool)return this._runTool(button.dataset.tool);
     if(this._wd&&button.dataset.wd){
       if(button.disabled||!this._hass?.user?.is_admin)return;
       const {wd:action,code,token}=button.dataset;
@@ -823,7 +884,7 @@ class VantagePointPanel extends HTMLElement {
       const system=button.dataset.module==="system";
       const wd=button.dataset.module==="wd";
       if(this._auto===mode&&this._system===system&&this._wd===wd)return;
-      this._wd=wd;
+      this._lab=null;this._wd=wd;
       this._system=system;this._sysFilter="all";
       clearTimeout(this._debounce);this._request++;this._data=null;this._auto=mode;
       if(!mode&&this._days===365)this._days=90;this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._review="open";this._scope=this._kind=this._severity="all";

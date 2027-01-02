@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Count open findings on Automation Monitor overview cards. Show ignored and acknowledged observations separately.
+- Add Cerberus read-only database checks, an isolated incident simulator and aggregate JSON diagnostics.
+
 - Add Cerberus acknowledgements, temporary notification mutes, opt-in incident and recovery summaries, and an administrator test button.
 
 - Add six read-only administrator views for [Cerberus](docs/WATCHDOG.md). Show years on the Automation Monitor annual chart, tooltips and exact values.
