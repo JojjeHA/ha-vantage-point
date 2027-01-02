@@ -69,6 +69,23 @@ def review(db, q, now):
                     "DELETE FROM eligible WHERE id IN (SELECT id FROM events WHERE source IN (?,?))",
                     ("ha." + key, "custom." + key),
                 )
+        elif op == "ack_group":
+            # The dashboard validates the exact group key and period. Update
+            # every matching retained occurrence, not just the visible page.
+            # Both changes run in the same history transaction.
+            scope = "source=? AND kind=? AND detail=? AND ts BETWEEN ? AND ?"
+            params = (*key.split(":"), now - q["days"] * 86400, now)
+            acknowledged = db.execute(
+                "INSERT OR IGNORE INTO reviews SELECT id FROM events WHERE " + scope,
+                params,
+            ).rowcount
+            db.execute(
+                "DELETE FROM eligible WHERE id IN (SELECT id FROM events WHERE "
+                + scope
+                + ")",
+                params,
+            )
+            return {"key": key, "acknowledged": acknowledged, "saved": True}
         elif op == "ack":
             db.execute(
                 "INSERT OR IGNORE INTO reviews SELECT id FROM events WHERE id=? AND kind IN ('warning','error','critical')",
@@ -109,7 +126,8 @@ def collect(db, batch, now, opts, ready_at):
         return
     muted = dict(db.execute("SELECT domain,expires FROM muted"))
     db.executemany(
-        "INSERT OR IGNORE INTO eligible VALUES(?)",
+        "INSERT OR IGNORE INTO eligible SELECT id FROM events WHERE id=? "
+        "AND NOT EXISTS (SELECT 1 FROM reviews WHERE reviews.id=events.id)",
         [
             (key,)
             for key, ts, kind, source, _ in batch

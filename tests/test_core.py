@@ -790,6 +790,63 @@ def test_dashboard_admin_endpoint_and_panel(tmp_path):
         assert (await system_request(view="incidents", mark=group, known=False))[
             "review"
         ]["saved"]
+        # Bulk review requires an administrator, the exact group and confirmation.
+        result = await system_request(
+            view="incidents",
+            compact=True,
+            operation="ack_group",
+            key=group,
+            confirm=group,
+        )
+        assert (
+            result["group_review"]["saved"]
+            and result["group_review"]["acknowledged"] >= 1
+        )
+        result = await system_request(
+            view="records",
+            compact=True,
+            filter="error",
+            record_review="handled",
+            search=group,
+        )
+        assert result["total"] >= 1 and all(r["handled"] for r in result["items"])
+        logging.getLogger("custom_components.example").error("SECRET")
+        result = await system_request(
+            view="records",
+            compact=True,
+            filter="error",
+            record_review="open",
+            search=group,
+        )
+        assert result["total"] == 1 and not result["items"][0]["handled"]
+        for invalid in (
+            dict(view="records", operation="ack_group", key=group, confirm=group),
+            dict(view="incidents", operation="ack_group", key=group),
+            dict(view="incidents", operation="ack_group", key=group, confirm="wrong"),
+            dict(
+                view="incidents",
+                operation="ack_group",
+                key="wrong:error:other",
+                confirm="wrong:error:other",
+            ),
+        ):
+            completed.clear()
+            client.reset_mock()
+            client.send_error.side_effect = lambda *_: completed.set()
+            websocket_system(
+                hass, client, websocket_system._ws_schema(dict(sysmsg, **invalid))
+            )
+            await asyncio.wait_for(completed.wait(), 3)
+            assert client.send_error.call_args.args[1] == "invalid_format"
+            assert not client.send_result.called
+        result = await system_request(
+            view="records",
+            compact=True,
+            filter="error",
+            record_review="open",
+            search=group,
+        )
+        assert result["total"] == 1
         invalid_delete = websocket_system._ws_schema(
             dict(sysmsg, view="records", operation="delete", key="a" * 32)
         )

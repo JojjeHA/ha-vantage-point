@@ -36,6 +36,7 @@ const nodes = new Map();
 root.querySelector = selector => {
     if (!nodes.has(selector)) nodes.set(selector, Object.assign(new EventTarget(), {
         replaceChildren() { this.innerHTML = ""; },
+        setAttribute(name, value) { this[name] = value; },
     }));
     return nodes.get(selector);
 };
@@ -278,6 +279,85 @@ assert.match(root.querySelector("#sys-review-status").textContent,/Could not ver
 assert.equal(mark.disabled,false);
 ui._hass.callWS=beforeReviewWS;
 
+// The historical card total does not change when the occurrence is reviewed.
+const reviewData={...warningData,summary:{...warningData.summary,warning:1},
+    review_counts:{warning:{acknowledged:1,unreviewed:0},error:{acknowledged:3,unreviewed:1},critical:{acknowledged:0,unreviewed:1},groups:{known:1,unknown:1}}};
+const reviewOverview=ui._systemView(reviewData);
+assert.match(reviewOverview,/Warnings<\/span><strong>1<\/strong>/);
+assert.match(reviewOverview,/sys-review-clear">0 unreviewed</);
+assert.match(reviewOverview,/1 acknowledged</);
+assert.match(reviewOverview,/1 known · 1 unmarked/);
+assert.match(reviewOverview,/data-system="records" data-filter="warning" data-record-review="open"/);
+assert.match(reviewOverview,/data-system="records" data-filter="error" data-record-review="open"/);
+assert.match(reviewOverview,/data-system="records" data-filter="critical" data-record-review="open"/);
+assert.match(reviewOverview,/data-system="incidents" data-filter="errorGroups"/);
+assert.match(reviewOverview,/Select a severity to review/);
+const groupWithCounts={...group,acknowledged:3,unreviewed:10};
+const groupView=ui._systemView({...sysData,view:"incidents",items:[groupWithCounts]});
+assert.match(groupView,/10 unreviewed/);
+assert.match(groupView,/3 acknowledged/);
+assert.match(groupView,/Acknowledge all in period/);
+assert.match(groupView,/data-operation="ack_group"/);
+assert.match(groupView,/Known labels a recurring group/);
+assert.doesNotMatch(ui._systemView({...sysData,view:"incidents",items:[{...groupWithCounts,acknowledged:13,unreviewed:0}]}),/data-operation="ack_group"/);
+assert.doesNotMatch(ui._systemView({...sysData,view:"incidents",items:[{...groupWithCounts,count:0,acknowledged:0,unreviewed:0}]}),/data-operation="ack_group"/);
+const bulk={dataset:{operation:"ack_group",key:group.key},disabled:false};
+let bulkCalls=[];
+ui._hass.callWS=async request=>{
+    bulkCalls.push(request);
+    return {group_review:{key:request.key,acknowledged:10,saved:true}};
+};
+window.confirm=q=>{assert.match(q,/selected period/);assert.match(q,/Future occurrences/);return false;};
+await ui._ackSystemGroup(bulk);
+assert.equal(bulkCalls.length,0);
+window.confirm=()=>true;
+const pending=ui._ackSystemGroup(bulk);
+await ui._ackSystemGroup(bulk);
+await pending;
+assert.deepEqual(bulkCalls,[{type:"ha_vantage_point/system_dashboard",view:"incidents",days:ui._days,compact:true,operation:"ack_group",key:group.key,confirm:group.key}]);
+assert.equal(root.querySelector("#sys-review-status").textContent,"10 occurrences acknowledged.");
+assert.equal(bulk.disabled,false);
+ui._hass.callWS=async ()=>({group_review:{key:"wrong",acknowledged:10,saved:true}});
+await ui._ackSystemGroup(bulk);
+assert.match(root.querySelector("#sys-review-status").textContent,/Could not verify/);
+assert.equal(bulk.disabled,false);
+ui._hass.callWS=beforeReviewWS;
+
+click({dataset:{tab:"overview"}});
+click({dataset:{system:"records",filter:"warning",recordReview:"open"}});
+assert.equal(ui._tab,"records");
+assert.equal(ui._sysFilter,"warning");
+assert.equal(ui._sysRecordReview,"open");
+assert.match(root.querySelector("#filters").innerHTML,/id="sysRecordReview"/);
+assert.match(root.querySelector("#filters").innerHTML,/value="open" selected>Unreviewed/);
+dispatch("change",{id:"sysRecordReview",value:"handled"});
+assert.equal(ui._sysFilter,"warning");
+assert.equal(ui._sysRecordReview,"handled");
+dispatch("change",{id:"sysFilter",value:"error"});
+assert.equal(ui._sysRecordReview,"handled");
+assert.equal(ui._sysFilter,"error");
+// Exercise the real transport path, not just the navigation stub.
+const recordCalls=[];
+const beforeConnected=ui.isConnected;
+ui.isConnected=true;
+ui._hass.callWS=async request=>{
+    recordCalls.push(request);
+    return {...sysData,view:"records",items:[],total:0,page:0,generated_at:event.time_utc};
+};
+await Panel.prototype._load.call(ui);
+assert.equal(recordCalls[0].filter,"error");
+assert.equal(recordCalls[0].record_review,"handled");
+ui.isConnected=beforeConnected;
+ui._hass.callWS=beforeReviewWS;
+const reviewedWarning=ui._systemView({...sysData,view:"records",items:[{source:"custom.demo",kind:"warning",detail:"timeout",time:event.time_utc,id:"a".repeat(32),known:true,handled:true}]});
+assert.match(reviewedWarning,/Known/);
+assert.match(reviewedWarning,/Acknowledged/);
+assert.match(reviewedWarning,/data-operation="reopen"/);
+ui._lang="sv";
+assert.match(ui._systemView(reviewData),/0 ogranskade/);
+assert.match(ui._systemView(reviewData),/1 kvitterade/);
+assert.match(ui._systemView({...sysData,view:"incidents",items:[groupWithCounts]}),/Kvittera alla i perioden/);
+ui._lang="en";
 click({dataset:{tab:"integrations"}});
 assert.equal(root.querySelector("#days").hidden,false);
 ui._lang="sv";
