@@ -86,6 +86,12 @@ def signals(runtime, beats, now):
         }
         depth = {name: len(queue) for name, queue in queues.items()}
         load = {name: len(queue) / queue.maxlen for name, queue in queues.items()}
+        # Optional warnings have their own bounded buffer. Preserve the existing
+        # aggregate system queue field and report pressure from either buffer.
+        depth["system"] += len(monitor.warning_events)
+        load["system"] = max(
+            load["system"], len(monitor.warning_events) / monitor.warning_events.maxlen
+        )
         drops = dict(
             security=monitor.dropped,
             automation=auto.activity.dropped + monitor.auto_dropped,

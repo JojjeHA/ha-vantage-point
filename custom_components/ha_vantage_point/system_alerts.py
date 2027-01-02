@@ -71,7 +71,7 @@ def review(db, q, now):
                 )
         elif op == "ack":
             db.execute(
-                "INSERT OR IGNORE INTO reviews SELECT id FROM events WHERE id=? AND kind IN ('error','critical')",
+                "INSERT OR IGNORE INTO reviews SELECT id FROM events WHERE id=? AND kind IN ('warning','error','critical')",
                 (key,),
             )
             db.execute("DELETE FROM eligible WHERE id=?", (key,))
@@ -79,7 +79,7 @@ def review(db, q, now):
             db.execute("DELETE FROM reviews WHERE id=?", (key,))
             if op == "delete":
                 db.execute(
-                    "DELETE FROM events WHERE id=? AND kind IN ('error','critical')",
+                    "DELETE FROM events WHERE id=? AND kind IN ('warning','error','critical')",
                     (key,),
                 )
                 db.execute("DELETE FROM eligible WHERE id=?", (key,))
@@ -156,7 +156,7 @@ def reserve(db, now, opts, ready_at, states):
     if opts["sys_errors"]:
         windows = defaultdict(deque)
         for ts, source, kind in db.execute(
-            "SELECT ts,source,kind FROM eligible JOIN events USING(id) WHERE ts<=? ORDER BY ts",
+            "SELECT ts,source,kind FROM eligible JOIN events USING(id) WHERE ts<=? AND kind IN ('error','critical') ORDER BY ts",
             (now,),
         ):
             if domain(source) in muted:

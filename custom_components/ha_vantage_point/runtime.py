@@ -33,7 +33,7 @@ from .security_alerts import AlertSettings, AlertWorker
 from .security_history import DB_NAME, SecurityHistory
 from .system_alerts import SystemAlerts
 from .system_monitor import DB_NAME as SYSTEM_DB
-from .system_monitor import SystemHistory, event, sample
+from .system_monitor import SystemHistory, event, sample, warnings_enabled
 from .watchdog import hooks_ready
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ class Runtime:
     def __init__(self, hass, store, saved, options):
         self.hass = hass
         self.store = store
-        self.monitor = Monitor(saved)
+        self.monitor = Monitor(saved, warnings=warnings_enabled(options))
         self.cerberus = Cerberus(self, options)
         self.automations = AutomationMonitor(hass, self.monitor, options)
         self.system = SystemHistory(

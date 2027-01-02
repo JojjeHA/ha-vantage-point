@@ -2,22 +2,28 @@
 
 [← HA Vantage Point](../README.md)
 
-Open **HA Vantage Point → System Monitor** as an administrator. This module starts automatically and requires no API key. It observes Home Assistant logs and integration states. It leaves integrations and logging levels unchanged. [System notifications](#system-notifications) are optional and off by default.
+Open **HA Vantage Point → System Monitor** as an administrator. This module starts automatically and requires no API key. Warning capture is optional and off by default. It observes Home Assistant logs and integration states. It leaves integrations and logging levels unchanged. [System notifications](#system-notifications) are optional and off by default.
 
 ## Overview
 
-Select 24 hours, 7, 30 or 90 days. Select a metric to inspect the matching records. **Errors** and **Critical** count separate log levels. **Error groups** counts distinct combinations of source, severity and category. **Needs attention now** counts currently affected integration domains, regardless of the period. Chart buckets use UTC. Tables use the dashboard clock.
+Select 24 hours, 7, 30 or 90 days. Select a metric to inspect the matching records. **Warnings**, **Errors** and **Critical** count separate log levels. The Warnings card indicates when new warning capture is off; it still displays retained warning history. The chart shows warnings as a distinct series when enabled or present in the selected period. **Error groups** counts distinct error and critical combinations of source, severity and category; warnings do not inflate it. **Needs attention now** counts currently affected integration domains, regardless of the period. Chart buckets use UTC. Tables use the dashboard clock.
 
-**System errors logged** remains a cumulative sensor for both levels. It may include records from before this dashboard was installed. Monitoring has no backfill. One failure can produce multiple log entries.
+**System errors logged** remains a cumulative sensor for both levels. It may include records from before this dashboard was installed. Monitoring has no backfill. One failure can produce multiple log entries. Warnings do not increment the cumulative error sensor.
 
 ## Incidents
 
-Search for a domain such as `volvo`. Sources beginning with `ha.` refer to built-in components, `custom.` to custom integrations and `core.` to other Home Assistant loggers. Only ERROR and CRITICAL records reaching the logging hook under `homeassistant.` and `custom_components.` are included. Categories use recognized exception types first. Otherwise, a bounded part of the message template and basic arguments can suggest timeouts, connection issues, authentication or permission failures, rate limits and API errors. These hints can be wrong. Unrecognized and older records retain their original category. Different underlying causes can share a group.
+Search for a domain such as `volvo`. Sources beginning with `ha.` refer to built-in components, `custom.` to custom integrations and `core.` to other Home Assistant loggers. ERROR and CRITICAL records reaching the logging hook under `homeassistant.` and `custom_components.` are included. Optional WARNING capture is described below. Categories use recognized exception types and bounded text and primitive arguments; categories include unavailable data or devices, network and DNS failures, TLS, compatibility, deprecation, setup, data updates, configuration, services, database and blocking I/O. These are hints, not confirmed causes. Unrecognized and older records retain their original category. Different underlying causes can share a group.
 
 - **First seen in period** means there is no earlier occurrence in retained history. First and last timestamps describe the selected period.
 - **Repeated** shows groups with at least two records in the period.
-- **Mark as known** labels the group across periods. Select **Unmarked** to focus on other groups. Counts continue. Select **Known** to remove a label, even if its group has aged out.
+- **Mark as known** labels the group across periods. Select **Unmarked** to focus on other groups. Counts continue. A green **Known** label and a confirmed save message show the saved state; the **Known** filter works across periods, even if observations have aged out. Use **Remove known label** to unmark. Labels apply to the exact source, level and category; a newly recognized category is intentionally a different group, not automatically marked known. Previously stored categories and labels are not rewritten.
 - Open **Settings → System → Logs** and compare the source and time to investigate. The panel stores no original messages or traces.
+
+## Optional warning capture
+
+Open **Settings → Devices & services → HA Vantage Point → Configure → System monitoring** and enable **Record warnings (WARNING)**. It starts collecting new warnings after the options reload. Existing warning history remains visible when you turn collection off. Routine Home Assistant loader notices about untested custom integrations are excluded. Other warnings (including deprecations, connection issues and blocking I/O) are recorded if the configured loggers deliver them. Authentication/IP-ban logging remains handled by Checkpoint Charlie.
+
+Use the **Warnings** card on Overview or the Warning filter under **Incidents** and **Occurrences**. Warnings can be marked known, acknowledged, reopened or deleted. Warnings never qualify for System Monitor's error threshold or critical-log notifications. Integration status monitoring and Cerberus queue/write/drop checks still operate independently. No logging levels or integrations are modified.
 
 ## Occurrences
 
@@ -70,4 +76,4 @@ A session records the Core version at monitor setup. **Core startup observed** m
 
 ## Storage
 
-By default, local SQLite history is limited to 90 days and 50,000 observations across all event types. Oldest observations expire first. Unresolved status and known labels persist separately. A bounded queue protects memory during error bursts. A warning indicates dropped records or missing inventory. A crash may lose buffered events. Removing the integration removes this database. See [Privacy](PRIVACY.md) and [Watchdog](WATCHDOG.md).
+By default, local SQLite history is limited to 90 days and 50,000 observations across all event types. All observations expire by age. When the shared system row limit is reached, the oldest warnings are pruned first, then the oldest remaining observations; optional warning bursts cannot displace errors and status history that otherwise fit. Warning intake uses its own bounded buffer, separate from errors and status/session events. Unresolved status and known labels persist separately. A bounded queue protects memory during error bursts. A warning indicates dropped records or missing inventory. A crash may lose buffered events. Removing the integration removes this database. See [Privacy](PRIVACY.md) and [Watchdog](WATCHDOG.md).

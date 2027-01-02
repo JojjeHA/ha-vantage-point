@@ -17,7 +17,7 @@ from .checkpoint_charlie import normalized_address
 from .const import DOMAIN
 from .dashboard_data import KINDS, MAX_PAGE, SCOPES, SEVERITIES, SORTS, VIEWS
 from .notification_sounds import LEVELS
-from .system_monitor import DOMAIN_RE, ISSUES
+from .system_monitor import DOMAIN_RE, ISSUES, valid_group
 from .system_monitor import VIEWS as SYS_VIEWS
 
 PANEL_PATH = "ha-vantage-point"
@@ -246,6 +246,8 @@ async def websocket_rule(hass, connection, msg):
                 "known",
                 "newGroup",
                 "repeatGroup",
+                "errorGroups",
+                "warning",
                 "critical",
                 "error",
                 "attention",
@@ -290,7 +292,7 @@ async def websocket_system(hass, connection, msg):
             connection.send_error(msg["id"], "invalid_format", "Invalid operation")
             return
     if ("mark" in msg) != ("known" in msg) or (
-        "mark" in msg and msg["view"] != "incidents"
+        "mark" in msg and (msg["view"] != "incidents" or not valid_group(msg["mark"]))
     ):
         connection.send_error(msg["id"], "invalid_format", "Invalid review")
         return
@@ -426,7 +428,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=release-hardening1",
+                "module_url": f"{ASSET_PATH}/panel.js?v=system-final1",
                 "embed_iframe": False,
                 "trust_external": False,
             }

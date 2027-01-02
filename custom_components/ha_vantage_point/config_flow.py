@@ -41,6 +41,7 @@ from .security_alerts import (
 )
 from .system_alerts import BOUNDS as SYS_BOUNDS
 from .system_alerts import DEFAULTS as SYS_DEFAULTS
+from .system_monitor import WARNINGS_OPTION, warnings_enabled
 
 
 class VantagePointConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -74,6 +75,7 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
                 "notification_sounds",
                 "automation_monitor",
                 "automation_alerts",
+                "system_monitor",
                 "system_alerts",
                 "cerberus_alerts",
                 "risk_thresholds",
@@ -133,6 +135,23 @@ class VantagePointOptionsFlow(config_entries.OptionsFlowWithReload):
                 schema[field] = bool
         return self.async_show_form(
             step_id="cerberus_alerts", data_schema=vol.Schema(schema), errors=errors
+        )
+
+    async def async_step_system_monitor(self, user_input=None):
+        if user_input is not None:
+            return self._save_alert_options(
+                {WARNINGS_OPTION: user_input[WARNINGS_OPTION] is True}
+            )
+        return self.async_show_form(
+            step_id="system_monitor",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        WARNINGS_OPTION,
+                        default=warnings_enabled(self.config_entry.options),
+                    ): bool,
+                }
+            ),
         )
 
     async def async_step_system_alerts(self, user_input=None):
