@@ -2156,3 +2156,153 @@ def test_warning_retention_protects_error_history(tmp_path):
     assert result["summary"]["error"] == 2 and result["summary"]["warning"] == 9998
     with sqlite3.connect(history.path) as db:
         assert db.execute("SELECT cap FROM cerberus_pruning").fetchone()[0] == 3
+
+
+def test_system_review_totals_independent_from_history_and_known(tmp_path):
+    now = 1800000000
+    history = sysmon.SystemHistory(tmp_path / "sys.db")
+    warning = sysmon.event(now, "warning", "custom.demo", "timeout")
+    error = sysmon.event(now, "error", "custom.demo", "timeout")
+    critical = sysmon.event(now, "critical", "ha.demo", "connection")
+    old_error = sysmon.event(now - 3 * 86400, "error", "ha.old", "other")
+    q = dict(view="overview", days=1)
+    result = history.sync([warning, error, critical, old_error], {}, now, q)
+    totals, trend = result["summary"], result["trend"]
+    assert result["review_counts"] == {
+        "warning": {"acknowledged": 0, "unreviewed": 1},
+        "error": {"acknowledged": 0, "unreviewed": 1},
+        "critical": {"acknowledged": 0, "unreviewed": 1},
+        "groups": {"known": 0, "unknown": 2},
+    }
+    # Known labels are independent of review, and historical labels outside the
+    # period and warning groups do not count as known error groups.
+    for key in (
+        "custom.demo:warning:timeout",
+        "custom.demo:error:timeout",
+        "ha.old:error:other",
+    ):
+        history.sync([], {}, now, dict(q, view="incidents", mark=key, known=True))
+    result = history.sync([], {}, now, q)
+    assert result["review_counts"]["groups"] == {"known": 1, "unknown": 1}
+    assert result["review_counts"]["warning"]["unreviewed"] == 1
+    assert result["review_counts"]["error"]["unreviewed"] == 1
+    history.sync([], {}, now, dict(q, view="records", operation="ack", key=warning[0]))
+    result = history.sync([], {}, now, q)
+    assert result["summary"] == totals and result["trend"] == trend
+    assert result["review_counts"]["warning"] == {"acknowledged": 1, "unreviewed": 0}
+    assert result["review_counts"]["error"] == {"acknowledged": 0, "unreviewed": 1}
+
+    # Severity and review are independent; compact records still paginate in SQL.
+    records = dict(q, view="records", compact=True, filter="warning")
+    acknowledged = history.sync([], {}, now, dict(records, record_review="handled"))
+    assert acknowledged["total"] == 1
+    assert acknowledged["items"][0]["id"] == warning[0]
+    assert acknowledged["items"][0]["handled"] and acknowledged["items"][0]["known"]
+    assert history.sync([], {}, now, dict(records, record_review="open"))["total"] == 0
+    unreviewed_error = history.sync(
+        [], {}, now, dict(records, filter="error", record_review="open")
+    )
+    assert unreviewed_error["total"] == 1
+    assert (
+        unreviewed_error["items"][0]["known"]
+        and not unreviewed_error["items"][0]["handled"]
+    )
+    result = history.sync(
+        [], {}, now, dict(q, operation="reopen", view="records", key=warning[0])
+    )
+    assert result["summary"]["warning"] == 1
+    assert history.sync([], {}, now, q)["review_counts"]["warning"]["unreviewed"] == 1
+    history.sync(
+        [], {}, now, dict(q, operation="delete", view="records", key=warning[0])
+    )
+    assert history.sync([], {}, now, q)["review_counts"]["warning"] == {
+        "acknowledged": 0,
+        "unreviewed": 0,
+    }
+
+
+def test_system_group_acknowledgement_exact_period_and_all_pages(tmp_path):
+    now = 1800000000
+    opts = {"sys_enabled": True, "sys_count": 500, "sys_delay": 0}
+    history = sysmon.SystemHistory(tmp_path / "sys.db", opts, now - 7 * 86400)
+    group = "custom.demo:error:timeout"
+    current = [
+        sysmon.event(now - i, "error", "custom.demo", "timeout") for i in range(61)
+    ]
+    outside = sysmon.event(now - 2 * 86400, "error", "custom.demo", "timeout")
+    other = [
+        sysmon.event(now, "warning", "custom.demo", "timeout"),
+        sysmon.event(now, "error", "custom.demo", "connection"),
+        sysmon.event(now, "error", "ha.demo", "timeout"),
+        sysmon.event(now, "critical", "custom.demo", "timeout"),
+    ]
+    history.sync([*current, outside, *other], {}, now)
+    q = dict(view="incidents", days=1, compact=True, search=group)
+    history.sync([], {}, now, dict(q, mark=group, known=True))
+    history.sync(
+        [], {}, now, dict(q, view="records", operation="ack", key=current[0][0])
+    )
+    result = history.sync([], {}, now, q)
+    assert result["total"] == 1 and result["items"][0]["count"] == 61
+    assert result["items"][0]["acknowledged"] == 1
+    assert result["items"][0]["unreviewed"] == 60
+    operation = dict(q, operation="ack_group", key=group, confirm=group)
+    result = history.sync([], {}, now, operation)
+    assert result["group_review"] == {"key": group, "acknowledged": 60, "saved": True}
+    row = result["items"][0]
+    assert row["known"] and row["count"] == row["acknowledged"] == 61
+    assert row["unreviewed"] == 0
+    assert result["summary"]["error"] == 63
+    assert result["review_counts"]["error"] == {"acknowledged": 61, "unreviewed": 2}
+    assert history.sync([], {}, now, operation)["group_review"]["acknowledged"] == 0
+    # Scope: exclude older observations, unrelated categories/sources and levels.
+    with sqlite3.connect(history.path) as db:
+        assert {r[0] for r in db.execute("SELECT id FROM reviews")} == {
+            r[0] for r in current
+        }
+        assert {r[0] for r in db.execute("SELECT id FROM eligible")} == {
+            r[0] for r in other if r[2] in ("error", "critical")
+        }
+    # Retry a previously written batch and then record a genuinely new event.
+    # Acknowledged observations cannot re-enter pending notification calculations.
+    fresh = sysmon.event(now + 1, "error", "custom.demo", "timeout")
+    history = sysmon.SystemHistory(history.path, opts, now)
+    result = history.sync([current[1], fresh], {}, now + 1, dict(q, days=7))
+    assert result["items"][0]["known"]
+    assert result["items"][0]["unreviewed"] == 2  # outside-period and new
+    assert result["items"][0]["acknowledged"] == 61
+    with sqlite3.connect(history.path) as db:
+        assert (
+            db.execute("SELECT 1 FROM eligible WHERE id=?", (current[1][0],)).fetchone()
+            is None
+        )
+        assert db.execute("SELECT 1 FROM eligible WHERE id=?", (fresh[0],)).fetchone()
+    records = dict(q, view="records", days=7, filter="error", record_review="open")
+    # Search key scopes the history to the exact group.
+    result = history.sync([], {}, now + 1, records)
+    assert {row["id"] for row in result["items"]} == {outside[0], fresh[0]}
+    assert all(row["known"] and not row["handled"] for row in result["items"])
+
+
+def test_system_group_ack_prevents_pending_threshold_but_not_future_alerts(tmp_path):
+    now = 1800000000
+    opts = {"sys_enabled": True, "sys_count": 2, "sys_delay": 0}
+    history = sysmon.SystemHistory(tmp_path / "sys.db", opts, now)
+    rows = [sysmon.event(now, "error", "custom.demo", "other") for _ in range(2)]
+    group = "custom.demo:error:other"
+    history.sync(rows, {}, now)
+    history.sync(
+        [],
+        {},
+        now,
+        dict(view="incidents", days=1, operation="ack_group", key=group, confirm=group),
+    )
+    assert history.sync([], {}, now, notify=True) is None
+    history.sync([sysmon.event(now + 1, "error", "custom.demo", "other")], {}, now + 1)
+    assert history.sync([], {}, now + 1, notify=True) is None
+    assert history.sync(
+        [sysmon.event(now + 2, "error", "custom.demo", "other")],
+        {},
+        now + 2,
+        notify=True,
+    ) == ([], [], {"custom.demo": 2})

@@ -182,8 +182,11 @@ class SystemHistory:
                 if notify:
                     return alerts.reserve(db, now, self.opts, self.ready_at, states)
                 return None
-            alerts.review(db, query, now)
-            return self.report(db, states or {}, now, query)
+            group_review = alerts.review(db, query, now)
+            result = self.report(db, states or {}, now, query)
+            if group_review is not None:
+                result["group_review"] = group_review
+            return result
 
     def report(self, db, states, now, q):
         days = q["days"]
@@ -200,14 +203,18 @@ class SystemHistory:
             "warning": 0,
             "attention": sum(s in ISSUES for s in states.values()),
         }
+        review_counts = {
+            kind: {"acknowledged": 0, "unreviewed": 0} for kind in LOG_KINDS
+        }
         search = q.get("search", "").strip().lower()
         view = q["view"]
         compact = q.get("compact", False) and view != "overview"
         if not compact or view == "incidents":
-            for name, kind, detail, count, first, last in db.execute(
-                """SELECT source,kind,detail,count(*),min(ts),max(ts)
-                   FROM events WHERE ts BETWEEN ? AND ? AND kind IN ('warning','error','critical')
-                   GROUP BY source,kind,detail ORDER BY max(ts) DESC,max(rowid) DESC""",
+            for name, kind, detail, count, first, last, acknowledged in db.execute(
+                """SELECT e.source,e.kind,e.detail,count(*),min(e.ts),max(e.ts),count(r.id)
+                   FROM events e LEFT JOIN reviews r ON e.id=r.id
+                   WHERE e.ts BETWEEN ? AND ? AND e.kind IN ('warning','error','critical')
+                   GROUP BY e.source,e.kind,e.detail ORDER BY max(e.ts) DESC,max(e.rowid) DESC""",
                 (since, now),
             ):
                 key = f"{name}:{kind}:{detail}"
@@ -217,10 +224,14 @@ class SystemHistory:
                     kind=kind,
                     detail=detail,
                     count=count,
+                    acknowledged=acknowledged,
+                    unreviewed=count - acknowledged,
                     first=iso(first),
                     last=iso(last),
                 )
                 totals[kind] += count
+                review_counts[kind]["acknowledged"] += acknowledged
+                review_counts[kind]["unreviewed"] += count - acknowledged
         if not compact:
             for bucket, kind, count in db.execute(
                 """SELECT CAST(ts/? AS INTEGER),kind,count(*) FROM events
@@ -292,6 +303,16 @@ class SystemHistory:
         for key, row in groups.items():
             row["fresh"] = key not in earlier
             row["known"] = key in known
+        # Only groups observed in the selected period count toward this metric.
+        # A retained Known label with no recent observations remains discoverable
+        # under Known, but does not inflate the overview.
+        known_groups = sum(
+            r["known"] for r in groups.values() if r["kind"] != "warning"
+        )
+        review_counts["groups"] = {
+            "known": known_groups,
+            "unknown": totals["groups"] - known_groups,
+        }
         status = q.get("filter", "all")
         if view in ("records", "timeline"):
             clauses = ["e.ts BETWEEN ? AND ?"]
@@ -306,13 +327,18 @@ class SystemHistory:
                 if status in LOG_KINDS:
                     clauses.append("e.kind=?")
                     params.append(status)
-                elif status in ("open", "handled"):
+                elif status not in ("all", "open", "handled"):
+                    clauses.append("0")
+                # Independent review and severity filters. Preserve the legacy
+                # open/handled filter aliases for previous panel clients.
+                record_review = q.get("record_review", "all")
+                if status in ("open", "handled"):
+                    record_review = status
+                if record_review in ("open", "handled"):
                     clauses.append(
-                        ("NOT " if status == "open" else "")
+                        ("NOT " if record_review == "open" else "")
                         + "EXISTS (SELECT 1 FROM reviews r WHERE r.id=e.id)"
                     )
-                elif status != "all":
-                    clauses.append("0")
             else:
                 clauses.append("e.kind NOT IN ('warning','error','critical')")
                 if search:
@@ -324,7 +350,8 @@ class SystemHistory:
             ).fetchone()[0]
             page = min(q.get("page", 0), max(0, (total - 1) // 25))
             selected = db.execute(
-                "SELECT e.id,e.ts,e.source,e.kind,e.detail,EXISTS (SELECT 1 FROM reviews r WHERE r.id=e.id) "
+                "SELECT e.id,e.ts,e.source,e.kind,e.detail,EXISTS (SELECT 1 FROM reviews r WHERE r.id=e.id),"
+                "EXISTS (SELECT 1 FROM known k WHERE k.key=e.source || ':' || e.kind || ':' || e.detail) "
                 "FROM events e WHERE "
                 + where
                 + " ORDER BY e.ts DESC,e.rowid DESC LIMIT 25 OFFSET ?",
@@ -337,10 +364,12 @@ class SystemHistory:
                     kind=kind,
                     detail=detail,
                     **(
-                        dict(id=uid, handled=bool(handled)) if view == "records" else {}
+                        dict(id=uid, handled=bool(handled), known=bool(is_known))
+                        if view == "records"
+                        else {}
                     ),
                 )
-                for uid, ts, name, kind, detail, handled in selected
+                for uid, ts, name, kind, detail, handled, is_known in selected
             ]
         elif view == "sysMuted":
             rows = [
@@ -382,6 +411,8 @@ class SystemHistory:
                         kind=kind,
                         detail=detail,
                         count=0,
+                        acknowledged=0,
+                        unreviewed=0,
                         known=True,
                     )
             rows = [
@@ -414,6 +445,11 @@ class SystemHistory:
                 {"attention": totals["attention"]}
                 if compact and view != "incidents"
                 else totals
+            ),
+            **(
+                {"review_counts": review_counts}
+                if view in ("overview", "incidents")
+                else {}
             ),
             trend=dict(
                 bucket_seconds=step, buckets=[] if compact else list(buckets.values())

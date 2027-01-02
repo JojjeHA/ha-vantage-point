@@ -96,6 +96,19 @@ const TEXT = {
     sysKnownRemoved: "Known label removed.",
     sysKnownFailed: "Could not verify the saved label. Refresh and retry.",
     sysKnownSaving: "Saving label…",
+    sysUnreviewed: "Unreviewed",
+    sysUnreviewedCount: "unreviewed",
+    sysAcknowledgedCount: "acknowledged",
+    sysKnownCount: "known",
+    sysUnmarkedCount: "unmarked",
+    sysAckGroup: "Acknowledge all in period",
+    sysAckGroupConfirm: "Acknowledge all occurrences of this exact group in the selected period? They will be removed from pending error threshold calculations, but history stays intact. Future occurrences must be reviewed separately.",
+    sysAckGroupSaving: "Acknowledging occurrences…",
+    sysAckGroupSaved: "{count} occurrences acknowledged.",
+    sysAckGroupFailed: "Could not verify the group acknowledgement. Refresh and retry.",
+    sysReviewHelp: "Known labels a recurring group; Acknowledge reviews existing occurrences, not future ones. Neither deletes history or mutes future notifications. Use Mute notifications under Integrations to silence a domain.",
+    sysTotalHelp: "Totals cover the selected period, including acknowledged occurrences. Select a severity to review its unreviewed entries; choose All under Review for history.",
+    sysAckHelp: "Acknowledgement removes a pending occurrence from error notification calculations. Reopen restores the review state without replaying notifications.",
     deprecation: "Deprecation",
     compatibility: "Compatibility error",
     dnsFailure: "DNS resolution failure",
@@ -290,6 +303,19 @@ const TEXT = {
     sysKnownRemoved: "Kändmarkeringen togs bort.",
     sysKnownFailed: "Kunde inte verifiera markeringen. Uppdatera och försök igen.",
     sysKnownSaving: "Sparar markering…",
+    sysUnreviewed: "Ogranskade",
+    sysUnreviewedCount: "ogranskade",
+    sysAcknowledgedCount: "kvitterade",
+    sysKnownCount: "kända",
+    sysUnmarkedCount: "omarkerade",
+    sysAckGroup: "Kvittera alla i perioden",
+    sysAckGroupConfirm: "Kvittera alla förekomster i exakt denna grupp under vald period? De tas bort från väntande felberäkningar för notiser, men historiken finns kvar. Nya förekomster behöver granskas separat.",
+    sysAckGroupSaving: "Kvitterar förekomster…",
+    sysAckGroupSaved: "{count} förekomster kvitterade.",
+    sysAckGroupFailed: "Kunde inte verifiera gruppkvitteringen. Uppdatera och försök igen.",
+    sysReviewHelp: "Kändmarkeringen gäller en återkommande grupp. Kvittering granskar befintliga förekomster, inte framtida. Ingen av dem raderar historiken eller tystar framtida notiser. Tysta notiser under Integrationer för att tysta en domän.",
+    sysTotalHelp: "Antalen gäller vald period, inklusive kvitterade förekomster. Välj en nivå för att granska dess ogranskade poster; välj Alla under Hantering för historiken.",
+    sysAckHelp: "Kvittering tar bort en väntande förekomst från felberäkningar för notiser. Öppna igen återställer granskningsstatus utan att skicka gamla notiser på nytt.",
     deprecation: "Föråldrad funktion",
     compatibility: "Kompatibilitetsfel",
     dnsFailure: "DNS-uppslagsfel",
@@ -477,7 +503,7 @@ class VantagePointPanel extends HTMLElement {
       clearTimeout(this._debounce);
       this._debounce = setTimeout(() => this._load(), 300);
     });
-    this._wd=false;this._grouping="grouped";this._system=false;this._sysFilter="all";this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="open";
+    this._wd=false;this._grouping="grouped";this._system=false;this._sysFilter="all";this._sysRecordReview="all";this._auto=false;this._order="starts";this._idle=30;this._finding="all";this._review="open";
     this._tab="overview"; this._days=7; this._page=0; this._query=""; this._scope="all";
     this._kind="all"; this._sort="failures"; this._severity="all";
     this._request=0; this._profileRequest=0; this._loading=false; this._data=null; this._lang="en";
@@ -538,11 +564,11 @@ class VantagePointPanel extends HTMLElement {
   _option(value,label,selected){return `<option value="${esc(value)}" ${value===selected?"selected":""}>${esc(label)}</option>`;}
   _sysFilters(){
     if(this._tab==="overview")return "";
-    const keys=this._tab==="records"?["all","open","handled","warning","error","critical"]:this._tab==="incidents"?["all","newGroup","unknownGroup","known","repeatGroup","warning","errorGroups","error","critical"]:
+    const keys=this._tab==="records"?["all","warning","error","critical"]:this._tab==="incidents"?["all","newGroup","unknownGroup","known","repeatGroup","warning","errorGroups","error","critical"]:
       this._tab==="integrations"?["all","attention","reauth","setup_retry","setup_error","migration_error","failed_unload","loaded","pending"]:[];
     const label=esc(this.t("sysSearch"));
     return `<div class="filters"><label class="search">${icon("magnify")}<input id="search" type="search" maxlength="128" value="${esc(this._query)}" placeholder="${label}" aria-label="${label}"></label>
-      ${keys.length?`<label><span>${esc(this.t("sysFilter"))}</span><select id="sysFilter">${keys.map(k=>this._option(k,this.t(k==="error"?"sysError":k==="warning"?"sysWarnings":k),this._sysFilter)).join("")}</select></label>`:""}</div>${this._tab==="incidents"?`<div id="sys-review-status" class="muted sys-review-status" role="status" aria-live="polite"></div>`:""}`;
+      ${keys.length?`<label><span>${esc(this.t("sysFilter"))}</span><select id="sysFilter">${keys.map(k=>this._option(k,this.t(k==="error"?"sysError":k==="warning"?"sysWarnings":k),this._sysFilter)).join("")}</select></label>`:""}${this._tab==="records"?`<label><span>${esc(this.t("review"))}</span><select id="sysRecordReview">${["all","open","handled"].map(k=>this._option(k,this.t(k==="open"?"sysUnreviewed":k),this._sysRecordReview)).join("")}</select></label>`:""}</div>${this._tab==="incidents"?`<div id="sys-review-status" class="muted sys-review-status" role="status" aria-live="polite"></div>`:""}`;
   }
   _systemView(d){
     const t=k=>esc(this.t(k)),s=d.summary,overview=d.view==="overview";
@@ -551,16 +577,20 @@ class VantagePointPanel extends HTMLElement {
     const date=v=>esc(this.date(v));
     const level=r=>this._pill(r.kind==="critical"?"critical":r.kind==="warning"?"medium":"high",this.t(r.kind==="critical"?"critical":r.kind==="warning"?"sysWarning":"sysOne"));
     const knownBadge=r=>r.known?this._pill("active",this.t("known")):"";
-    let headers=["sysSource","sysLevel","sysCategory","sysCount","first","last","review"];
-    let cells=r=>[source(r),level(r),t(r.detail),this.n(r.count),date(r.first),date(r.last),
-        overview?(knownBadge(r)||t(r.fresh?"newGroup":"unknownGroup")):
-        `<div class="sys-actions sys-review-actions">${knownBadge(r)}${r.count?`<button class="text-button" data-system="records" data-search="${esc(r.key)}">${t("records")}</button>`:""}<button class="text-button" data-mark="${esc(r.key)}" data-known="${!r.known}">${t(r.known?"unmark":"markKnown")}</button></div>`];
+    const reviewCounts=(r,metric=false)=>{
+      if(!Number.isInteger(r?.unreviewed)||!Number.isInteger(r?.acknowledged))return "";
+      return `<span class="sys-counts ${metric?"sys-metric-counts":""}"><small class="${r.unreviewed?"sys-review-open":"sys-review-clear"}">${this.n(r.unreviewed)} ${t("sysUnreviewedCount")}</small><small class="muted">${this.n(r.acknowledged)} ${t("sysAcknowledgedCount")}</small></span>`;
+    };
     const operation=(op,key,label,extra="")=>`<button class="text-button ${extra}" data-operation="${op}" data-key="${esc(key)}">${t(label)}</button>`;
+    let headers=["sysSource","sysLevel","sysCategory","sysCount","first","last","review"];
+    let cells=r=>[source(r),level(r),t(r.detail),`<strong>${this.n(r.count)}</strong>${reviewCounts(r)}`,date(r.first),date(r.last),
+        overview?(knownBadge(r)||t(r.fresh?"newGroup":"unknownGroup")):
+        `<div class="sys-actions sys-review-actions">${knownBadge(r)}${r.count?`<button class="text-button" data-system="records" data-search="${esc(r.key)}">${t("records")}</button>`:""}<button class="text-button" data-mark="${esc(r.key)}" data-known="${!r.known}">${t(r.known?"unmark":"markKnown")}</button>${r.unreviewed>0?operation("ack_group",r.key,"sysAckGroup"):""}</div>`];
     const duration=v=>v==null?"—":`${Math.floor(v/86400)} d ${Math.floor(v%86400/3600)} h ${Math.floor(v%3600/60)} min`;
     if(d.view==="records"){
       headers=["date","sysSource","sysLevel","sysCategory","review"];
       cells=r=>[date(r.time),source(r),level(r),t(r.detail),
-        `<div class="sys-actions">${r.handled?this._pill("active",this.t("handled")):""}${operation(r.handled?"reopen":"ack",r.id,r.handled?"reopen":"ack")}${operation("delete",r.id,"sysDelete","clear-history")}</div>`];
+        `<div class="sys-actions">${knownBadge(r)}${this._pill(r.handled?"active":"medium",this.t(r.handled?"handled":"sysUnreviewed"))}${operation(r.handled?"reopen":"ack",r.id,r.handled?"reopen":"ack")}${operation("delete",r.id,"sysDelete","clear-history")}</div>`];
     }else if(d.view==="sysMuted"){
       headers=["sysSource","expiresRule","review"];
       cells=r=>[source(r),r.expires?date(r.expires):t("forever"),operation("restore",r.source,"sysRestore")];
@@ -576,11 +606,16 @@ class VantagePointPanel extends HTMLElement {
     const metrics=[["warning","sysWarnings","alert-outline"],["error","sysError","alert-circle-outline"],["critical","critical","alert-octagon-outline"],["groups","sysGroups","layers-outline"],["attention","attentionNow","puzzle-outline"]];
     const banner=`<section class="card auto-banner"><div>${icon("server-outline")}<strong>Home Assistant Core ${esc(this._hass?.config?.version)}</strong></div>
       <a class="text-button" href="/config/${d.view==="integrations"?"integrations":"logs"}">${t(d.view==="integrations"?"integrations":"sysLogs")} ${icon("chevron-right")}</a></section>`;
-    const summary=`<div class="metrics sys-metrics">${metrics.map(([k,label,i])=>`<button class="card metric auto-metric" data-system="${k==="attention"?"integrations":"incidents"}" data-filter="${k==="groups"?"errorGroups":k}"><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(label)}</span><strong>${this.n(s[k]??0)}</strong>${k==="warning"&&!d.warnings_enabled?`<small class="muted sys-warning-note">${t("sysWarningsOff")}</small>`:""}</button>`).join("")}</div>`;
+    const summary=`<div class="metrics sys-metrics">${metrics.map(([k,label,i])=>{
+      const severity=["warning","error","critical"].includes(k), groupCounts=d.review_counts?.groups;
+      const counts=severity?reviewCounts(d.review_counts?.[k],true):
+        k==="groups"&&Number.isInteger(groupCounts?.known)?`<span class="sys-counts sys-metric-counts"><small class="muted">${this.n(groupCounts.known)} ${t("sysKnownCount")} · ${this.n(groupCounts.unknown)} ${t("sysUnmarkedCount")}</small></span>`:"";
+      return `<button class="card metric auto-metric" data-system="${k==="attention"?"integrations":severity?"records":"incidents"}" data-filter="${k==="groups"?"errorGroups":k}"${severity?' data-record-review="open"':""}><div class="metric-icon">${icon(i)}</div><span class="metric-label">${t(label)}</span><strong>${this.n(s[k]??0)}</strong>${counts}${k==="warning"&&!d.warnings_enabled?`<small class="muted sys-warning-note">${t("sysWarningsOff")}</small>`:""}</button>`;
+    }).join("")}</div><p class="footnote sys-overview-help">${t("sysTotalHelp")}</p>`;
     const showWarnings=Boolean(d.warnings_enabled||s.warning);
     const chart=overview?`<section class="card chart-card"><div class="section-heading"><div><h2>${t(showWarnings?"sysActivity":"sysTrend")}</h2><p>${t("utcBuckets")}</p></div><div class="legend">${showWarnings?`<span><i class="swatch warnings"></i>${t("sysWarnings")}</span>`:""}<span><i class="swatch failures"></i>${t("sysError")}</span><span><i class="swatch bans"></i>${t("critical")}</span></div></div>${this._chart(d.trend,false,showWarnings)}</section>`:"";
     return (d.dropped||!d.live?`<div class="error card">${t("monitorWarning")} · ${t("sysDropped")} ${this.n(d.dropped)}</div>`:"")+banner+(overview?summary+chart:"")+
-      `<section class="card table-card"><div class="section-heading"><div><h2>${t(overview?"sysTop":d.view)}</h2><p>${t(({integrations:"sysLiveHelp",records:"sysRecordHelp",timeline:"sysTimeline",sysMuted:"sysMuteHelp"})[d.view]||"sysHint")}</p></div>
+      `<section class="card table-card"><div class="section-heading"><div><h2>${t(overview?"sysTop":d.view)}</h2><p>${t(({integrations:"sysLiveHelp",records:"sysRecordHelp",timeline:"sysTimeline",sysMuted:"sysMuteHelp"})[d.view]||"sysHint")}</p>${d.view==="incidents"||d.view==="records"?`<p>${t("sysReviewHelp")}</p><p>${t("sysAckHelp")}</p>`:""}</div>
       ${overview?`<button class="text-button" data-system="incidents">${t("incidents")} ${icon("chevron-right")}</button>`:""}</div>${table}${overview?"":this._pagination(d)}</section>`;
   }
   _autoFilters(){
@@ -780,7 +815,7 @@ class VantagePointPanel extends HTMLElement {
     const t=k=>this._wd?this._wdLabel(k):this.t(this._system?({module:"sysTitle",subtitle:"sysSub"}[k]||k):this._auto?({module:"autoTitle",subtitle:"autoSub",activity:"overview"}[k]||k):k);
     // Keep the loaded stylesheet attached while rebuilding module content.
     if(!this._built){
-      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=system-final1",ASSETS).href)}"><div id="panel-view"></div>`;
+      this.shadowRoot.innerHTML=`<link rel="stylesheet" href="${esc(new URL("panel.css?v=system-review1",ASSETS).href)}"><div id="panel-view"></div>`;
     }
     this.shadowRoot.querySelector("#panel-view").innerHTML=`
       <div class="shell">
@@ -910,6 +945,26 @@ class VantagePointPanel extends HTMLElement {
       button.disabled=false;
     }
   }
+  async _ackSystemGroup(button){
+    if(!this._system||this._tab!=="incidents"||!this._hass?.user?.is_admin||button.disabled||this._systemReviewBusy)return;
+    const key=button.dataset.key,days=this._days,user=this._hass.user.id;
+    if(!window.confirm(this.t("sysAckGroupConfirm")+"\n"+key+" · "+this.t("d"+days)))return;
+    this._systemReviewBusy=true;button.disabled=true;
+    const current=()=>this._system&&this._tab==="incidents"&&this._hass?.user?.id===user;
+    const status=(message,error=false)=>{
+      if(!current())return;
+      const node=this.shadowRoot.querySelector("#sys-review-status");
+      if(node){node.textContent=message;node.className=error?"sys-review-status sys-review-error":"sys-review-status muted";}
+    };
+    status(this.t("sysAckGroupSaving"));
+    try{
+      const data=await this._hass.callWS({type:"ha_vantage_point/system_dashboard",view:"incidents",days,compact:true,operation:"ack_group",key,confirm:key});
+      const result=data?.group_review;
+      if(result?.key!==key||result.saved!==true||!Number.isInteger(result.acknowledged)||result.acknowledged<0)throw new Error("Unconfirmed review");
+      if(current()){await this._load();status(this.t("sysAckGroupSaved").replace("{count}",this.n(result.acknowledged)));}
+    }catch{status(this.t("sysAckGroupFailed"),true);}
+    finally{this._systemReviewBusy=false;button.disabled=false;}
+  }
   async _markSystemKnown(button){
     if(!this._system||this._tab!=="incidents"||!this._hass?.user?.is_admin||button.disabled||this._systemReviewBusy)return;
     const key=button.dataset.mark,known=button.dataset.known==="true",user=this._hass.user.id;
@@ -950,13 +1005,14 @@ class VantagePointPanel extends HTMLElement {
       const wd=button.dataset.module==="wd";
       if(this._auto===mode&&this._system===system&&this._wd===wd)return;
       this._lab=null;this._wd=wd;
-      this._system=system;this._sysFilter="all";
+      this._system=system;this._sysFilter="all";this._sysRecordReview="all";
       clearTimeout(this._debounce);this._request++;this._data=null;this._auto=mode;
       if(!mode&&this._days===365)this._days=90;this._tab=mode?"activity":"overview";this._page=0;this._query="";this._finding="all";this._review="open";this._scope=this._kind=this._severity="all";
       this._build();this._load();return;
     }
     if(this._system&&button.dataset.operation){
       const {operation,key}=button.dataset, change={operation,key};
+      if(operation==="ack_group")return this._ackSystemGroup(button);
       if(operation==="delete"){
         if(window.prompt(this.t("sysPrompt")+"\n"+button.closest("tr").innerText)!==this.t("deleteWord"))return;
         change.confirm=key;
@@ -965,7 +1021,7 @@ class VantagePointPanel extends HTMLElement {
       button.disabled=true;
       return this._load(false,change);
     }
-    if(this._system&&button.dataset.system)return this._selectTab(button.dataset.system,null,button.dataset.filter,button.dataset.search);
+    if(this._system&&button.dataset.system)return this._selectTab(button.dataset.system,null,button.dataset.filter,button.dataset.search,button.dataset.recordReview);
     if(this._system&&button.dataset.mark)return this._markSystemKnown(button);
     if(this._auto&&AUTO_TABS.includes(button.dataset.go)){
       this._selectTab(button.dataset.go,button.dataset.finding);return;
@@ -979,7 +1035,7 @@ class VantagePointPanel extends HTMLElement {
     else if(action==="all-sources")this._selectTab("sources");
     else if(action==="all-events")this._selectTab("events");
   }
-  _selectTab(tab,finding,filter="all",search=""){if(this._tab===tab)return;this._sysFilter=filter;
+  _selectTab(tab,finding,filter="all",search="",recordReview="all"){if(this._tab===tab)return;this._sysFilter=filter;this._sysRecordReview=recordReview;
     this._review="open";this._finding=["error","burst","conflict"].includes(finding)?finding:"all";
     if(this._wd)this.shadowRoot.querySelector("#days").hidden=!WD_PERIOD.includes(tab);
     if(this._auto||this._system){this.shadowRoot.querySelector("#days").hidden=["sysMuted","inactivity","exceptions"].includes(tab);this._order="starts";}clearTimeout(this._debounce);this._tab=tab;this._page=0;this._query=search;this._scope="all";this._kind="all";this._severity="all";
@@ -997,7 +1053,7 @@ class VantagePointPanel extends HTMLElement {
       if(wrap)wrap.hidden=e.target.value!=="limit";
       return;
     }
-    if(!["sysFilter","grouping","days","scope","kind","sort","severity","order","finding","review","idle"].includes(id))return;clearTimeout(this._debounce);this["_"+id]=(["days","idle"].includes(id))?Number(e.target.value):e.target.value;this._page=0;this._load();}
+    if(!["sysFilter","sysRecordReview","grouping","days","scope","kind","sort","severity","order","finding","review","idle"].includes(id))return;clearTimeout(this._debounce);this["_"+id]=(["days","idle"].includes(id))?Number(e.target.value):e.target.value;this._page=0;this._load();}
   async _load(background=false,review={}){
     if(!this.isConnected||!this._built)return;
     const content=this._content(),message=this.shadowRoot.querySelector("#message"),token=++this._request;
@@ -1005,7 +1061,7 @@ class VantagePointPanel extends HTMLElement {
     this._loading=true;content.setAttribute("aria-busy","true");
     if(!background)message.innerHTML=`<div class="loading">${esc(this._wd?this._wdLabel("loading"):this.t(this._system?"sysLoading":this._auto?"autoLoading":"loading"))}</div>`;
     try{
-      const data=await this._hass.callWS(this._wd?{type:"ha_vantage_point/cerberus_dashboard",view:this._tab,days:this._days,page:this._page}:this._system?{type:"ha_vantage_point/system_dashboard",compact:this._tab!=="overview",view:this._tab,days:this._days,page:this._page,search:this._query,filter:this._sysFilter,...review}:this._auto?{type:"ha_vantage_point/automation_dashboard",compact:!["activity","inventory"].includes(this._tab),view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,grouped:this._grouping==="grouped",idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
+      const data=await this._hass.callWS(this._wd?{type:"ha_vantage_point/cerberus_dashboard",view:this._tab,days:this._days,page:this._page}:this._system?{type:"ha_vantage_point/system_dashboard",compact:this._tab!=="overview",view:this._tab,days:this._days,page:this._page,search:this._query,filter:this._sysFilter,...(this._tab==="records"?{record_review:this._sysRecordReview}:{}),...review}:this._auto?{type:"ha_vantage_point/automation_dashboard",compact:!["activity","inventory"].includes(this._tab),view:this._tab,days:this._days,page:this._page,search:this._query,order:this._order,kind:this._finding,review:this._review,grouped:this._grouping==="grouped",idle:this._idle}:{type:COMMAND,view:this._tab,days:this._days,page:this._page,scope:this._scope,kind:this._kind,search:this._query,sort:this._sort,severity:this._severity});
       if(token!==this._request||!this.isConnected)return;
       this._data=data;this._page=data.page??this._page;this._render(data);
       message.replaceChildren();

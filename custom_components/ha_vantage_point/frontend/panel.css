@@ -292,3 +292,12 @@ button.wd-metric:hover {border-color:var(--vp-accent)}
 .sys-review-status.sys-review-error {color:var(--vp-red)}
 @media(min-width:1051px) {.sys-metrics {grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(min-width:761px) and (max-width:1050px) {.sys-metrics {grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Review metadata is separate from historical totals. */
+.sys-metrics .metric {align-content:start;grid-template-columns:minmax(0,1fr) auto}
+.sys-counts {display:grid;gap:3px;margin-top:5px;font-weight:400;font-variant-numeric:tabular-nums}
+.sys-counts small {font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.sys-metric-counts {grid-column:1/-1;margin-top:0}
+.sys-review-open {color:var(--vp-yellow);font-weight:650}
+.sys-review-clear {color:var(--vp-green);font-weight:650}
+.sys-overview-help {margin:-5px 0 16px}
+.sys-review-actions .text-button {white-space:normal;text-align:left}

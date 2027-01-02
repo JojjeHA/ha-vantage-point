@@ -6,7 +6,7 @@ Open **HA Vantage Point → System Monitor** as an administrator. This module st
 
 ## Overview
 
-Select 24 hours, 7, 30 or 90 days. Select a metric to inspect the matching records. **Warnings**, **Errors** and **Critical** count separate log levels. The Warnings card indicates when new warning capture is off; it still displays retained warning history. The chart shows warnings as a distinct series when enabled or present in the selected period. **Error groups** counts distinct error and critical combinations of source, severity and category; warnings do not inflate it. **Needs attention now** counts currently affected integration domains, regardless of the period. Chart buckets use UTC. Tables use the dashboard clock.
+Select 24 hours, 7, 30 or 90 days. **Warnings**, **Errors** and **Critical** count separate log levels, including acknowledged occurrences. Each card also shows its unreviewed and acknowledged counts for the selected period. Select a severity card to jump directly to its unreviewed occurrences; change **Review** to **All** to inspect the full history. The Warnings card indicates when new warning capture is off; it still displays retained warning history. The chart shows warnings as a distinct series when enabled or present in the selected period. **Error groups** counts distinct error and critical combinations of source, severity and category; warnings do not inflate it. Its subtitle shows known and unmarked error groups with occurrences in the selected period; known labels without any observations in the period are not counted. **Needs attention now** counts currently affected integration domains, regardless of the period. Chart buckets use UTC. Tables use the dashboard clock.
 
 **System errors logged** remains a cumulative sensor for both levels. It may include records from before this dashboard was installed. Monitoring has no backfill. One failure can produce multiple log entries. Warnings do not increment the cumulative error sensor.
 
@@ -16,20 +16,22 @@ Search for a domain such as `volvo`. Sources beginning with `ha.` refer to built
 
 - **First seen in period** means there is no earlier occurrence in retained history. First and last timestamps describe the selected period.
 - **Repeated** shows groups with at least two records in the period.
-- **Mark as known** labels the group across periods. Select **Unmarked** to focus on other groups. Counts continue. A green **Known** label and a confirmed save message show the saved state; the **Known** filter works across periods, even if observations have aged out. Use **Remove known label** to unmark. Labels apply to the exact source, level and category; a newly recognized category is intentionally a different group, not automatically marked known. Previously stored categories and labels are not rewritten.
+- **Mark as known** labels the group across periods. Select **Unmarked** to focus on other groups. Counts continue. A Known label does not acknowledge individual records or silence future notifications. A green **Known** label and a confirmed save message show the saved state; the **Known** filter works across periods, even if observations have aged out. Use **Remove known label** to unmark. Labels apply to the exact source, level and category; a newly recognized category is intentionally a different group, not automatically marked known. Previously stored categories and labels are not rewritten.
+- The count column shows total, unreviewed and acknowledged occurrences. **Acknowledge all in period** asks for confirmation, then acknowledges every retained occurrence of that exact source, level and category in the selected period, not just the visible page. The confirmation reports how many newly received acknowledgements. Records outside the selected period and other groups remain unchanged. Future occurrences must be reviewed again even when the group is Known. History and the Known label are unaffected; acknowledged rows no longer contribute to pending error thresholds.
 - Open **Settings → System → Logs** and compare the source and time to investigate. The panel stores no original messages or traces.
 
 ## Optional warning capture
 
 Open **Settings → Devices & services → HA Vantage Point → Configure → System monitoring** and enable **Record warnings (WARNING)**. It starts collecting new warnings after the options reload. Existing warning history remains visible when you turn collection off. Routine Home Assistant loader notices about untested custom integrations are excluded. Other warnings (including deprecations, connection issues and blocking I/O) are recorded if the configured loggers deliver them. Authentication/IP-ban logging remains handled by Checkpoint Charlie.
 
-Use the **Warnings** card on Overview or the Warning filter under **Incidents** and **Occurrences**. Warnings can be marked known, acknowledged, reopened or deleted. Warnings never qualify for System Monitor's error threshold or critical-log notifications. Integration status monitoring and Cerberus queue/write/drop checks still operate independently. No logging levels or integrations are modified.
+Use the **Warnings** card on Overview to jump to unreviewed warnings, or the Warnings filter under **Incidents** and **Occurrences**. Warnings can be marked known, acknowledged, reopened or deleted. Warnings never qualify for System Monitor's error threshold or critical-log notifications. Integration status monitoring and Cerberus queue/write/drop checks still operate independently. No logging levels or integrations are modified.
 
 ## Occurrences
 
 Select **Occurrences** beside an incident group to filter by its source, level and category. Clear the search to review all records in the period.
 
-- **Acknowledge** removes a single record from the **Open** filter and from pending threshold calculations. **Reopen** restores its review state without replaying notifications.
+- **Review** filters **All**, **Unreviewed** or **Acknowledged**, independently of the severity filter and search. An occurrence can be both Known and Unreviewed: Known is the group label, acknowledgement is the individual review state.
+- **Acknowledge** marks a single record as reviewed (not necessarily resolved) and removes it from the Unreviewed filter and pending error threshold calculations. **Reopen** restores its review state without replaying notifications. Neither changes the historical totals or chart; only deleting an occurrence or pruning history changes those totals.
 - **Delete occurrence** requires typing `DELETE` (Swedish `RADERA`). It permanently removes one observation from this dashboard and updates historical totals. The cumulative sensor, original Home Assistant log, known labels and integration state history remain unchanged.
 - Marking a group as known is a label only. Use **Mute notifications** for a notification exception.
 

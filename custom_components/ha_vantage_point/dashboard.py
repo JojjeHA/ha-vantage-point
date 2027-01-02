@@ -256,12 +256,15 @@ async def websocket_rule(hass, connection, msg):
                 *ISSUES,
             )
         ),
+        vol.Optional("record_review", default="all"): vol.In(
+            ("all", "open", "handled")
+        ),
         vol.Optional("mark"): vol.All(str, vol.Length(min=1, max=110)),
         vol.Optional("known"): bool,
         vol.Optional("operation"): vol.In(
-            ("ack", "reopen", "delete", "mute", "restore")
+            ("ack", "ack_group", "reopen", "delete", "mute", "restore")
         ),
-        vol.Optional("key"): vol.All(str, vol.Length(min=1, max=63)),
+        vol.Optional("key"): vol.All(str, vol.Length(min=1, max=110)),
         vol.Optional("duration"): vol.In((0, 1, 7, 30)),
         vol.Optional("confirm"): str,
     }
@@ -280,6 +283,12 @@ async def websocket_system(hass, connection, msg):
                 msg["view"] in ("integrations", "sysMuted")
                 and DOMAIN_RE.fullmatch(key)
                 and (op != "mute" or "duration" in msg)
+            )
+        elif op == "ack_group":
+            valid = (
+                msg["view"] == "incidents"
+                and valid_group(key)
+                and msg.get("confirm") == key
             )
         else:
             valid = (
@@ -428,7 +437,7 @@ def register_panel(hass):
         config={
             "_panel_custom": {
                 "name": ELEMENT_NAME,
-                "module_url": f"{ASSET_PATH}/panel.js?v=system-final1",
+                "module_url": f"{ASSET_PATH}/panel.js?v=system-review1",
                 "embed_iframe": False,
                 "trust_external": False,
             }
